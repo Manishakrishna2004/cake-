@@ -5,16 +5,18 @@ import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
 import { isNonCakeCategory } from './lib/cakeplusBrand';
 import {
   ensureUserProfile,
+  fetchCustomCakeOptions,
   markAllNotificationsRead,
   markNotificationRead,
   syncTwoDayDeliveryReminders,
 } from './lib/firestoreService';
-import { CAKEPLUS_PUBLIC_FALLBACK } from './lib/seedData';
+import { CAKEPLUS_PUBLIC_FALLBACK, DEFAULT_CUSTOM_CAKE_OPTIONS } from './lib/seedData';
 import type {
   Address,
   AppView,
   BakeryNotification,
   CartItem,
+  CustomCakeOptionsConfig,
   KitchenStaff,
   Order,
   Product,
@@ -50,6 +52,9 @@ export default function App() {
   const [roleNotifications, setRoleNotifications] = useState<BakeryNotification[]>([]);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [customOptions, setCustomOptions] = useState<CustomCakeOptionsConfig>(
+    DEFAULT_CUSTOM_CAKE_OPTIONS
+  );
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
@@ -81,7 +86,7 @@ export default function App() {
     setToast(message);
     window.setTimeout(() => {
       setToast((cur) => (cur === message ? null : cur));
-    }, 3600);
+    }, 3400);
   }, []);
 
   const navigate = useCallback((next: AppView, category?: string) => {
@@ -130,6 +135,10 @@ export default function App() {
   const isKitchen = userProfile?.role === 'kitchen' || isOwner;
 
   useEffect(() => {
+    void fetchCustomCakeOptions().then(setCustomOptions);
+  }, []);
+
+  useEffect(() => {
     const q = isOwner
       ? query(collection(db, 'products'), limit(250))
       : query(collection(db, 'products'), where('isPublished', '==', true), limit(250));
@@ -147,7 +156,6 @@ export default function App() {
     return unsubscribe;
   }, [isOwner]);
 
-  // Display live Firestore products when imported, or the exact 135-product cakeplus.in snapshot
   const products = useMemo(() => {
     if (dbProducts.length > 0) return dbProducts;
     return CAKEPLUS_PUBLIC_FALLBACK;
@@ -394,10 +402,13 @@ export default function App() {
               <CustomCakeStudio
                 userProfile={userProfile}
                 addresses={addresses}
+                products={products}
+                customOptions={customOptions}
                 onRequireLogin={() => navigate('login')}
                 onOrderCreated={(orderNumber) =>
                   showToast(`Custom cake request ${orderNumber} sent to Cake Plus.`)
                 }
+                onViewOrders={() => navigate('orders')}
               />
             )}
 
@@ -448,6 +459,8 @@ export default function App() {
                   products={dbProducts}
                   orders={orders}
                   staff={staff}
+                  customOptions={customOptions}
+                  onCustomOptionsSaved={setCustomOptions}
                   onToast={showToast}
                 />
               ) : (

@@ -101,7 +101,6 @@ export function CatalogView({
     [products]
   );
 
-  // First restrict to current page scope (Cakes vs Products vs All)
   const scopedProducts = useMemo(() => {
     if (mode === 'all') return publishedProducts;
     if (mode === 'products') {
@@ -111,7 +110,6 @@ export function CatalogView({
           (p.categories ?? []).some((c) => isNonCakeCategory(c))
       );
     }
-    // mode === 'cakes': cake/pastry/customized-gift items
     return publishedProducts.filter(
       (p) =>
         !isNonCakeCategory(p.category) ||
@@ -154,7 +152,6 @@ export function CatalogView({
       return true;
     });
 
-    // Apply WooCommerce-equivalent sorting
     const sorted = [...list];
     switch (sortBy) {
       case 'price-asc':
@@ -203,17 +200,15 @@ export function CatalogView({
           <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D] mb-1">
             {pageKicker}
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl text-[#303030]">
-            {category}
-          </h1>
+          <h1 className="font-display text-3xl sm:text-4xl text-[#303030]">{category}</h1>
         </div>
         <p className="text-sm text-[#4A4A4A] font-mono tabular-nums">
           Showing {filtered.length} result{filtered.length === 1 ? '' : 's'}
         </p>
       </div>
 
-      {/* Sticky Clean Horizontal Category Navigation */}
-      <div className="sticky top-[100px] z-30 bg-[#FFDBE2]/95 backdrop-blur-md border-y border-[#F4C4CF] py-3 mb-6 shadow-xs">
+      {/* Sticky Horizontal Category Navigation */}
+      <div className="sticky top-[100px] z-30 bg-[#FFDBE2] border-y border-[#F4C4CF] py-3 mb-6 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-2">
           <button
             type="button"
@@ -234,9 +229,9 @@ export function CatalogView({
                 <button
                   key={cat}
                   onClick={() => setCategory(cat)}
-                  className={`px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-4 py-2 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#E34F4D] text-white shadow-xs'
+                      ? 'bg-[#E34F4D] text-white'
                       : 'bg-white border border-[#F4C4CF] text-[#4A4A4A] hover:border-[#E34F4D] hover:text-[#E34F4D]'
                   }`}
                 >
@@ -275,7 +270,6 @@ export function CatalogView({
             />
           </div>
 
-          {/* Default WooCommerce Sorting */}
           <div className="md:col-span-3 flex items-center gap-2">
             <ArrowUpDown className="w-4 h-4 text-[#E34F4D] shrink-0" />
             <select
@@ -308,7 +302,7 @@ export function CatalogView({
             </div>
           )}
 
-          <div className={mode === 'products' ? 'md:col-span-2 flex flex-col gap-1' : 'md:col-span-2 flex flex-col gap-1'}>
+          <div className="md:col-span-2 flex flex-col gap-1">
             <label className="text-[11px] font-medium text-[#4A4A4A] flex justify-between">
               <span>Max Price</span>
               <span className="font-mono tabular-nums">₹{maxPrice}</span>
@@ -324,7 +318,13 @@ export function CatalogView({
             />
           </div>
 
-          <div className={mode === 'products' ? 'md:col-span-2 flex items-center md:justify-end' : 'md:col-span-1 flex items-center md:justify-end'}>
+          <div
+            className={
+              mode === 'products'
+                ? 'md:col-span-2 flex items-center md:justify-end'
+                : 'md:col-span-1 flex items-center md:justify-end'
+            }
+          >
             <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A4A4A] cursor-pointer select-none whitespace-nowrap">
               <input
                 type="checkbox"
@@ -366,7 +366,7 @@ export function CatalogView({
               return (
                 <article
                   key={product.id}
-                  className="group bg-white border border-[#F4C4CF] rounded-2xl overflow-hidden flex flex-col hover:border-[#E34F4D] transition-all hover:-translate-y-1 hover:shadow-md"
+                  className="group bg-white border border-[#F4C4CF] rounded-2xl overflow-hidden flex flex-col hover:border-[#E34F4D] transition-colors shadow-xs"
                 >
                   <button
                     onClick={() => onSelectProduct(product)}
@@ -376,7 +376,7 @@ export function CatalogView({
                       src={product.imageUrl}
                       imageId={product.imageId}
                       alt={product.name}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      className="w-full h-full object-cover"
                     />
                   </button>
                   <div className="p-4 flex-1 flex flex-col">
@@ -390,7 +390,7 @@ export function CatalogView({
                     </div>
                     <button
                       onClick={() => onSelectProduct(product)}
-                      className="text-left font-semibold text-base text-[#303030] mb-1 line-clamp-1 hover:text-[#E34F4D] cursor-pointer"
+                      className="text-left font-semibold text-base text-[#303030] mb-1 line-clamp-1 group-hover:text-[#E34F4D] transition-colors cursor-pointer"
                     >
                       {product.name}
                     </button>
@@ -431,14 +431,14 @@ export function CatalogView({
         )}
       </div>
 
-      {/* Product Detail Modal with real Cake+ Variations */}
+      {/* Product Detail Modal */}
       {selectedProduct && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
           onClick={() => onSelectProduct(null)}
         >
           <div
-            className="bg-white border border-[#F4C4CF] rounded-3xl max-w-4xl w-full max-h-[90vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2"
+            className="bg-white border border-[#F4C4CF] rounded-3xl max-w-4xl w-full max-h-[90vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-5 bg-[#FFF7F8] flex flex-col gap-3">
@@ -495,7 +495,6 @@ export function CatalogView({
                   {selectedProduct.description}
                 </p>
 
-                {/* Cake Type Variation */}
                 {selectedProduct.cakeTypes && selectedProduct.cakeTypes.length > 0 && (
                   <div>
                     <p className="text-xs font-semibold text-[#303030] mb-2">Cake Type</p>
@@ -517,7 +516,6 @@ export function CatalogView({
                   </div>
                 )}
 
-                {/* Weight Variation */}
                 {selectedProduct.weights && selectedProduct.weights.length > 0 && (
                   <div>
                     <p className="text-xs font-semibold text-[#303030] mb-2">Select Weight</p>

@@ -131,15 +131,56 @@ export interface OrderItem {
   cakeType?: string;
 }
 
+export interface CustomCakeSizeOption {
+  label: string;
+  weight: string;
+  serves: string;
+  price: number;
+}
+
+export interface CustomCakeFlavourOption {
+  name: string;
+  category: string;
+  basePriceHalfKg: number;
+  imageUrl?: string;
+}
+
+export interface CustomCakeColorOption {
+  name: string;
+  swatches: string[];
+}
+
+export interface CustomCakeVisualOption {
+  name: string;
+  description?: string;
+  imageUrl?: string;
+}
+
+export interface CustomCakeOptionsConfig {
+  occasions: CustomCakeVisualOption[];
+  shapes: CustomCakeVisualOption[];
+  cakeTypes: string[];
+  flavours: CustomCakeFlavourOption[];
+  sizes: CustomCakeSizeOption[];
+  frostings: string[];
+  fillings: string[];
+  colors: CustomCakeColorOption[];
+  themes: CustomCakeVisualOption[];
+  decorations: string[];
+  updatedAt?: Timestamp | null;
+}
+
 export interface CustomCakeSpec {
   method: 'upload' | 'guided';
   occasion?: string;
+  shape?: string;
   cakeType?: string;
   flavour: string;
   size: string;
   weight: string;
   designStyle?: string;
   colorCombination?: string;
+  decorations?: string[];
   messageOnCake?: string;
   filling?: string;
   frosting?: string;
@@ -148,7 +189,11 @@ export interface CustomCakeSpec {
   additionalInstructions?: string;
   referenceImageId?: string;
   referenceImageUrl?: string;
+  referenceImageIds?: string[];
   estimatedPrice: number;
+  quoteStatus?: 'pending_quote' | 'confirmed';
+  confirmedPrice?: number;
+  quoteNote?: string;
 }
 
 export interface Order {

@@ -64,37 +64,39 @@ export function StorefrontHome({
   const { excellentRating } = CAKEPLUS_BRAND;
 
   return (
-    <div className="space-y-14 lg:space-y-20 pb-8">
+    <div className="space-y-16 lg:space-y-24 pb-8">
       {/* 1. Original Cake+ Hero Slider */}
-      <section className="relative w-full bg-[#FFF7F8] overflow-hidden">
-        <div className="max-w-[1600px] mx-auto relative aspect-[1000/383] min-h-[200px] sm:min-h-[300px]">
+      <section className="w-full overflow-hidden bg-white border-b border-[#F4C4CF]">
+        <div className="max-w-[1680px] mx-auto relative aspect-[1000/420] min-h-[220px] sm:min-h-[340px]">
           <SafeImage
             src={slides[slideIdx].image}
             alt={slides[slideIdx].alt}
-            className="w-full h-full object-cover transition-opacity duration-500"
+            className="w-full h-full object-cover"
           />
+
           <button
             onClick={() => setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
             aria-label="Previous slide"
-            className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white flex items-center justify-center shadow transition-colors cursor-pointer"
+            className="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <button
             onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
             aria-label="Next slide"
-            className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white flex items-center justify-center shadow transition-colors cursor-pointer"
+            className="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md transition-colors cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2">
+
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2">
             {slides.map((s, i) => (
               <button
                 key={s.image}
                 onClick={() => setSlideIdx(i)}
                 aria-label={`Show slide ${i + 1}`}
-                className={`h-2 rounded-full transition-all cursor-pointer ${
-                  i === slideIdx ? 'w-7 bg-[#E34F4D]' : 'w-2 bg-white/80'
+                className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                  i === slideIdx ? 'w-7 bg-[#E34F4D]' : 'w-2.5 bg-white/80 hover:bg-white'
                 }`}
               />
             ))}
@@ -102,7 +104,7 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 2. Delicious Toppings — Exact 10 Cake+ Category Cards */}
+      {/* 2. Delicious Toppings */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-8">
           <div>
@@ -115,7 +117,7 @@ export function StorefrontHome({
           </div>
           <button
             onClick={() => onNavigate('cakes', 'All Cakes')}
-            className="text-sm font-semibold text-[#E34F4D] inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
+            className="text-sm font-semibold text-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto hover:underline"
           >
             All Cakes
             <ArrowRight className="w-4 h-4" />
@@ -127,16 +129,16 @@ export function StorefrontHome({
             <button
               key={item.name}
               onClick={() => onNavigate('cakes', item.name)}
-              className="group bg-white rounded-2xl p-3 border border-[#F4C4CF] hover:border-[#E34F4D] transition-all hover:-translate-y-1 hover:shadow-md text-center cursor-pointer"
+              className="group bg-white rounded-2xl p-3 border border-[#F4C4CF] hover:border-[#E34F4D] transition-colors text-center cursor-pointer shadow-xs"
             >
               <div className="aspect-square rounded-xl overflow-hidden bg-[#FFF7F8] mb-3">
                 <SafeImage
                   src={item.image}
                   alt={item.name}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  className="w-full h-full object-cover"
                 />
               </div>
-              <p className="font-medium text-sm text-[#303030] group-hover:text-[#E34F4D] transition-colors">
+              <p className="font-semibold text-sm text-[#303030] group-hover:text-[#E34F4D] transition-colors">
                 {item.name}
               </p>
             </button>
@@ -144,16 +146,16 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 3. Welcome to Cake Plus — Authentic About Section */}
+      {/* 3. Welcome to Cake Plus */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-3xl border border-[#F4C4CF] p-8 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center shadow-xs">
+        <div className="bg-white rounded-3xl border border-[#F4C4CF] p-8 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center shadow-sm">
           <div className="lg:col-span-7 space-y-4">
             <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
               Tiruppur, Tamil Nadu
             </p>
-            <h1 className="font-display text-3xl sm:text-5xl text-[#303030] leading-tight text-balance">
+            <h2 className="font-display text-3xl sm:text-5xl text-[#303030] leading-tight text-balance">
               Welcome to Cake Plus
-            </h1>
+            </h2>
             <p className="text-base sm:text-lg font-medium text-[#E34F4D]">
               {CAKEPLUS_BRAND.tagline}
             </p>
@@ -166,7 +168,7 @@ export function StorefrontHome({
             <div className="flex flex-wrap gap-3 pt-3">
               <button
                 onClick={() => onNavigate('cakes', 'All Cakes')}
-                className="px-6 py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer"
+                className="px-6 py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-colors inline-flex items-center gap-2 cursor-pointer"
               >
                 Explore Our Cakes
                 <ArrowRight className="w-4 h-4" />
@@ -180,15 +182,15 @@ export function StorefrontHome({
             </div>
           </div>
 
-          <div className="lg:col-span-5 grid grid-cols-2 gap-4">
-            <div className="aspect-square rounded-2xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF]">
+          <div className="lg:col-span-5 grid grid-cols-2 gap-4 items-start">
+            <div className="aspect-square rounded-2xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF] shadow-sm">
               <SafeImage
                 src="https://cakeplus.in/wp-content/uploads/2026/02/Birthday-Cake.png"
                 alt="Cake Plus Birthday Cake"
                 className="w-full h-full object-cover"
               />
             </div>
-            <div className="aspect-square rounded-2xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF] mt-6">
+            <div className="aspect-square rounded-2xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF] shadow-sm mt-8">
               <SafeImage
                 src="https://cakeplus.in/wp-content/uploads/2026/02/Wedding-Cake.png"
                 alt="Cake Plus Wedding Cake"
@@ -212,7 +214,7 @@ export function StorefrontHome({
           </div>
           <button
             onClick={() => onNavigate('cakes', 'All Cakes')}
-            className="text-sm font-semibold text-[#E34F4D] inline-flex items-center gap-1.5 hover:opacity-80 cursor-pointer"
+            className="text-sm font-semibold text-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto hover:underline"
           >
             View All Items
             <ArrowRight className="w-4 h-4" />
@@ -224,21 +226,21 @@ export function StorefrontHome({
             <article
               key={product.id}
               onClick={() => onSelectProduct(product)}
-              className="group bg-white rounded-2xl border border-[#F4C4CF] overflow-hidden flex flex-col cursor-pointer hover:border-[#E34F4D] transition-all hover:-translate-y-1 hover:shadow-md"
+              className="group bg-white rounded-2xl border border-[#F4C4CF] overflow-hidden flex flex-col cursor-pointer hover:border-[#E34F4D] transition-colors shadow-xs"
             >
               <div className="aspect-square bg-[#FFF7F8] overflow-hidden">
                 <SafeImage
                   src={product.imageUrl}
                   imageId={product.imageId}
                   alt={product.name}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  className="w-full h-full object-cover"
                 />
               </div>
               <div className="p-4 flex-1 flex flex-col">
                 <p className="text-[11px] font-medium text-[#E34F4D] mb-1 truncate">
                   {product.category}
                 </p>
-                <h3 className="font-semibold text-base text-[#303030] mb-1.5 line-clamp-1">
+                <h3 className="font-semibold text-base text-[#303030] mb-1.5 line-clamp-1 group-hover:text-[#E34F4D] transition-colors">
                   {product.name}
                 </h3>
                 <p className="text-xs text-[#4A4A4A] line-clamp-2 mb-3 flex-1">
@@ -250,7 +252,10 @@ export function StorefrontHome({
                       ? `${formatCurrency(product.price)} – ${formatCurrency(product.maxPrice)}`
                       : formatCurrency(product.price)}
                   </span>
-                  <span className="text-xs font-semibold text-[#E34F4D]">Select Options</span>
+                  <span className="text-xs font-semibold text-[#E34F4D] inline-flex items-center gap-1">
+                    Select
+                    <ArrowRight className="w-3 h-3" />
+                  </span>
                 </div>
               </div>
             </article>
@@ -258,7 +263,7 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 5. Discover Our Cake Delights — 4 Promises */}
+      {/* 5. Discover Our Cake Delights */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-10">
           <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D] mb-1">
@@ -277,7 +282,7 @@ export function StorefrontHome({
             return (
               <div
                 key={item.title}
-                className="bg-white rounded-2xl border border-[#F4C4CF] p-6 space-y-3 hover:-translate-y-1 hover:shadow-md transition-all"
+                className="bg-white rounded-2xl border border-[#F4C4CF] p-6 space-y-3 shadow-xs"
               >
                 <div
                   className={`w-12 h-12 rounded-xl ${accentBg} ${iconColor} flex items-center justify-center`}
@@ -292,8 +297,8 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 6. Authentic "Get it Delivered over Tiruppur" Marquee Strip */}
-      <section className="w-full overflow-hidden bg-gradient-to-r from-[#E34F4D] via-[#FD85B2] to-[#E34F4D] py-3.5 text-white shadow-xs">
+      {/* 6. Authentic Delivery Marquee Strip */}
+      <section className="w-full overflow-hidden bg-[#E34F4D] py-3.5 text-white">
         <div className="cp-marquee-track items-center gap-10">
           {Array.from({ length: 12 }).map((_, i) => (
             <span
@@ -308,7 +313,7 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 7. Authentic Excellent Rating Section (Loved by Cake Lovers — Google / Trustindex) */}
+      {/* 7. Excellent Rating Section */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-white border-2 border-[#F4C4CF] rounded-3xl p-7 sm:p-10 lg:p-12 shadow-sm space-y-8">
           <div className="text-center max-w-2xl mx-auto space-y-2.5">
@@ -324,15 +329,11 @@ export function StorefrontHome({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            {/* Summary Badge matching Trustindex Excellent Rating header */}
-            <div className="lg:col-span-3 rounded-2xl bg-gradient-to-br from-[#FFF7F8] via-[#FFDBE2]/60 to-[#EAC76F]/25 border border-[#F4C4CF] p-6 flex flex-col items-center justify-center text-center space-y-3">
+            <div className="lg:col-span-3 rounded-2xl bg-[#FFF7F8] border border-[#F4C4CF] p-6 flex flex-col items-center justify-center text-center space-y-3">
               <p className="font-display text-2xl text-[#303030]">{excellentRating.label}</p>
               <div className="flex items-center gap-1" aria-label="Google rating stars">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <Star
-                    key={i}
-                    className="w-6 h-6 fill-[#F5B400] text-[#F5B400]"
-                  />
+                  <Star key={i} className="w-6 h-6 fill-[#F5B400] text-[#F5B400]" />
                 ))}
               </div>
               <p className="text-sm text-[#4A4A4A]">
@@ -353,20 +354,22 @@ export function StorefrontHome({
               </a>
             </div>
 
-            {/* Authentic Google Reviews from cakeplus.in */}
             <div className="lg:col-span-9 grid grid-cols-1 md:grid-cols-3 gap-5">
               {excellentRating.reviews.map((rev, idx) => {
                 const topAccent = ['border-t-[#E34F4D]', 'border-t-[#A8A3D8]', 'border-t-[#EAC76F]'][
                   idx % 3
                 ];
                 return (
-                  <article
+                  <div
                     key={rev.author}
-                    className={`bg-[#FFF7F8] border border-[#F4C4CF] border-t-4 ${topAccent} rounded-2xl p-5 flex flex-col justify-between gap-4 hover:-translate-y-0.5 hover:shadow-sm transition-all`}
+                    className={`bg-[#FFF7F8] border border-[#F4C4CF] border-t-4 ${topAccent} rounded-2xl p-5 flex flex-col justify-between gap-4`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-0.5" aria-label={`${rev.stars} out of 5 stars`}>
+                        <div
+                          className="flex items-center gap-0.5"
+                          aria-label={`${rev.stars} out of 5 stars`}
+                        >
                           {Array.from({ length: 5 }).map((_, sIdx) => (
                             <Star
                               key={sIdx}
@@ -394,7 +397,7 @@ export function StorefrontHome({
                         Verified
                       </span>
                     </div>
-                  </article>
+                  </div>
                 );
               })}
             </div>
@@ -406,17 +409,12 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 8. "Time for a Delicious Frozen Treat!" Section matching cakeplus.in */}
+      {/* 8. "Time for a Delicious Frozen Treat!" */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="rounded-3xl overflow-hidden border-2 border-[#F4C4CF] bg-white shadow-sm">
           <div className="grid grid-cols-1 lg:grid-cols-12">
-            {/* Left Vibrant Banner matching original Cake+ frozen treat CTA */}
-            <div className="lg:col-span-5 bg-gradient-to-br from-[#E34F4D] via-[#EC5F6E] to-[#FD85B2] text-white p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
-              <div
-                aria-hidden="true"
-                className="absolute -bottom-10 -right-10 w-44 h-44 rounded-full bg-[#EAC76F]/30 blur-2xl"
-              />
-              <div className="relative space-y-4">
+            <div className="lg:col-span-5 bg-[#E34F4D] text-white p-8 sm:p-10 flex flex-col justify-between">
+              <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <img
                     src={CAKEPLUS_BRAND.iconMarkUrl}
@@ -435,7 +433,7 @@ export function StorefrontHome({
                   Cool down with our creamy Ice Creams, Fresh Juices, Milk Shakes, Desserts,
                   Drinks, Chat Items, and Cookies made fresh at Cake Plus Tiruppur.
                 </p>
-                <div className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-2xl p-4 space-y-1.5 text-xs font-medium">
+                <div className="bg-white/15 border border-white/25 rounded-2xl p-4 space-y-1.5 text-xs font-medium">
                   <p className="flex items-center gap-2">
                     <Clock className="w-3.5 h-3.5 text-[#EAC76F] shrink-0" />
                     <span>{CAKEPLUS_BRAND.hoursWeekday}</span>
@@ -446,10 +444,10 @@ export function StorefrontHome({
                   </p>
                 </div>
               </div>
-              <div className="relative flex flex-wrap gap-3 pt-6">
+              <div className="flex flex-wrap gap-3 pt-6">
                 <button
                   onClick={() => onNavigate('products', 'Ice Creams')}
-                  className="px-5 py-2.5 bg-white text-[#E34F4D] text-sm font-semibold rounded-xl hover:bg-[#FFF7F8] transition-all hover:-translate-y-0.5 cursor-pointer shadow-xs"
+                  className="px-5 py-2.5 bg-white text-[#E34F4D] text-sm font-semibold rounded-xl hover:bg-[#FFF7F8] transition-colors cursor-pointer"
                 >
                   Order Now
                 </button>
@@ -463,9 +461,7 @@ export function StorefrontHome({
               </div>
             </div>
 
-            {/* Right Authentic Showcase + Real Frozen Products */}
             <div className="lg:col-span-7 p-6 sm:p-8 space-y-6 bg-[#FFF7F8]">
-              {/* Authentic 5-category image strip from cakeplus.in home */}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#E34F4D]">
@@ -484,13 +480,13 @@ export function StorefrontHome({
                     <button
                       key={item.category}
                       onClick={() => onNavigate('products', item.category)}
-                      className="group bg-white rounded-xl border border-[#F4C4CF] hover:border-[#E34F4D] p-2 text-center transition-all hover:-translate-y-0.5 cursor-pointer"
+                      className="group bg-white rounded-xl border border-[#F4C4CF] hover:border-[#E34F4D] p-2 text-center transition-colors cursor-pointer"
                     >
                       <div className="aspect-square rounded-lg overflow-hidden bg-[#FFF7F8] mb-2">
                         <SafeImage
                           src={item.image}
                           alt={item.category}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          className="w-full h-full object-cover"
                         />
                       </div>
                       <p className="text-[11px] font-semibold text-[#303030] group-hover:text-[#E34F4D] truncate">
@@ -501,7 +497,6 @@ export function StorefrontHome({
                 </div>
               </div>
 
-              {/* Actual Frozen Dessert & Milkshake Products */}
               <div>
                 <div className="flex flex-wrap gap-2 mb-3">
                   {PRODUCTS_PAGE_CATEGORIES.map((cat) => (
@@ -519,13 +514,13 @@ export function StorefrontHome({
                     <article
                       key={p.id}
                       onClick={() => onSelectProduct(p)}
-                      className="group bg-white rounded-2xl border border-[#F4C4CF] p-2.5 flex items-center gap-3.5 cursor-pointer hover:border-[#E34F4D] hover:shadow-sm transition-all"
+                      className="group bg-white rounded-2xl border border-[#F4C4CF] p-2.5 flex items-center gap-3.5 cursor-pointer hover:border-[#E34F4D] transition-colors"
                     >
                       <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#FFF7F8] shrink-0">
                         <SafeImage
                           src={p.imageUrl}
                           alt={p.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          className="w-full h-full object-cover"
                         />
                       </div>
                       <div className="min-w-0 flex-1">

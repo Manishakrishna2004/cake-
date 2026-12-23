@@ -27,7 +27,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
   const { aboutPage } = CAKEPLUS_BRAND;
 
   return (
-    <div className="space-y-14 lg:space-y-20 py-10 lg:py-14">
+    <div className="space-y-16 lg:space-y-24 py-10 lg:py-14">
       {/* Page Hero Title */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-2">
         <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
@@ -41,9 +41,9 @@ export function AboutView({ onNavigate }: StaticViewProps) {
         </p>
       </div>
 
-      {/* A. Where Every Celebration Begins with a Perfectly Crafted Cake */}
+      {/* A. Where Every Celebration Begins */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white border-2 border-[#F4C4CF] rounded-3xl p-7 sm:p-11 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center shadow-xs">
+        <div className="bg-white border-2 border-[#F4C4CF] rounded-3xl p-7 sm:p-11 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center shadow-sm">
           <div className="lg:col-span-7 space-y-4">
             <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
               Our Story
@@ -59,7 +59,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
             <div className="pt-3 flex flex-wrap gap-3">
               <button
                 onClick={() => onNavigate('cakes', 'All Cakes')}
-                className="px-6 py-3 bg-[#E34F4D] hover:bg-[#c93e3c] text-white text-sm font-semibold rounded-xl transition-all hover:-translate-y-0.5 inline-flex items-center gap-2 cursor-pointer"
+                className="px-6 py-3 bg-[#E34F4D] hover:bg-[#c93e3c] text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 cursor-pointer"
               >
                 Explore Cakes
                 <ArrowRight className="w-4 h-4" />
@@ -81,7 +81,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
                 className="w-full h-full object-cover"
               />
             </div>
-            <div className="hidden sm:block w-36 h-36 rounded-2xl overflow-hidden bg-white border-4 border-white shadow-lg absolute -bottom-6 -left-6">
+            <div className="hidden sm:block w-36 h-36 absolute -bottom-6 -left-6 rounded-2xl overflow-hidden bg-white border-4 border-white shadow-xl">
               <SafeImage
                 src={aboutPage.heroAccentImage}
                 alt="Cake Plus specialty cake"
@@ -92,9 +92,9 @@ export function AboutView({ onNavigate }: StaticViewProps) {
         </div>
       </section>
 
-      {/* B. Celebrate Every Moment with Our Cakes */}
+      {/* B. Celebrate Every Moment */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="bg-gradient-to-br from-[#E34F4D] via-[#EC5F6E] to-[#FD85B2] text-white rounded-3xl p-8 sm:p-12 shadow-sm">
+        <div className="bg-[#E34F4D] text-white rounded-3xl p-8 sm:p-12 shadow-sm">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7 space-y-4">
               <h2 className="font-display text-3xl sm:text-4xl leading-tight text-balance">
@@ -108,9 +108,9 @@ export function AboutView({ onNavigate }: StaticViewProps) {
                 {aboutPage.stats.map((stat) => (
                   <div
                     key={stat.label}
-                    className="bg-white/15 backdrop-blur-xs border border-white/25 rounded-2xl p-4 text-center"
+                    className="bg-white/15 border border-white/25 rounded-2xl p-4 text-center"
                   >
-                    <p className="font-display text-3xl text-[#EAC76F]">{stat.value}</p>
+                    <p className="font-display text-3xl text-[#EAC76F] tabular-nums">{stat.value}</p>
                     <p className="text-xs font-semibold text-white mt-0.5">{stat.label}</p>
                   </div>
                 ))}
@@ -128,12 +128,11 @@ export function AboutView({ onNavigate }: StaticViewProps) {
           </div>
         </div>
 
-        {/* Original 4-image showcase gallery from cakeplus.in/about-us/ */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {aboutPage.galleryImages.map((img, i) => (
             <div
               key={img}
-              className="aspect-square rounded-2xl overflow-hidden bg-white border border-[#F4C4CF] p-2 hover:-translate-y-0.5 hover:shadow-md transition-all"
+              className="aspect-square rounded-2xl overflow-hidden bg-white border border-[#F4C4CF] p-2 shadow-xs"
             >
               <SafeImage
                 src={img}
@@ -147,7 +146,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
 
       {/* C. Turning Every Celebration into a Sweet Memory */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white border border-[#F4C4CF] rounded-3xl p-8 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="bg-white border border-[#F4C4CF] rounded-3xl p-8 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center shadow-xs">
           <div className="lg:col-span-5 grid grid-cols-2 gap-4">
             <div className="aspect-square rounded-2xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF]">
               <SafeImage
@@ -206,7 +205,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
             <div className="pt-2">
               <button
                 onClick={() => onNavigate('products', 'All Products')}
-                className="px-6 py-3 bg-[#E34F4D] hover:bg-[#c93e3c] text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-all hover:-translate-y-0.5 cursor-pointer"
+                className="px-6 py-3 bg-[#E34F4D] hover:bg-[#c93e3c] text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 Shop Now
                 <ArrowRight className="w-4 h-4" />
@@ -222,9 +221,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
           <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
             Celebration Bundles
           </p>
-          <h2 className="font-display text-3xl sm:text-4xl text-[#303030]">
-            Dessert Packages
-          </h2>
+          <h2 className="font-display text-3xl sm:text-4xl text-[#303030]">Dessert Packages</h2>
           <p className="text-sm text-[#4A4A4A]">
             Official celebration cake packages available at Cake Plus Tiruppur.
           </p>
@@ -232,9 +229,9 @@ export function AboutView({ onNavigate }: StaticViewProps) {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {aboutPage.dessertPackages.map((pkg) => (
-            <article
+            <div
               key={pkg.name}
-              className="bg-white border-2 border-[#F4C4CF] rounded-3xl overflow-hidden flex flex-col hover:-translate-y-1 hover:shadow-lg transition-all"
+              className="bg-white border-2 border-[#F4C4CF] rounded-3xl overflow-hidden flex flex-col shadow-xs"
             >
               <div
                 className="p-6 text-white flex items-center justify-between gap-4"
@@ -269,14 +266,14 @@ export function AboutView({ onNavigate }: StaticViewProps) {
                   Get This Package
                 </button>
               </div>
-            </article>
+            </div>
           ))}
         </div>
       </section>
 
       {/* E. Our Delivery Partners */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white border border-[#F4C4CF] rounded-3xl p-8 sm:p-12 text-center space-y-6">
+        <div className="bg-white border border-[#F4C4CF] rounded-3xl p-8 sm:p-12 text-center space-y-6 shadow-xs">
           <div className="space-y-1.5">
             <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
               Order Across Tiruppur
@@ -289,7 +286,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
             {aboutPage.deliveryPartners.map((partner) => (
               <div
                 key={partner.name}
-                className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-2xl p-6 w-48 h-48 flex flex-col items-center justify-center gap-3 hover:-translate-y-1 hover:shadow-md transition-all"
+                className="bg-[#FFF7F8] border-2 border-[#F4C4CF] rounded-3xl p-6 w-48 h-48 flex flex-col items-center justify-center gap-3"
               >
                 <SafeImage
                   src={partner.logo}
@@ -323,9 +320,9 @@ export function AboutView({ onNavigate }: StaticViewProps) {
               'border-t-[#A8A3D8]',
             ][idx % 4];
             return (
-              <article
+              <div
                 key={t.name}
-                className={`bg-white border border-[#F4C4CF] border-t-4 ${borderColor} rounded-2xl p-6 flex flex-col justify-between gap-4 hover:-translate-y-0.5 hover:shadow-sm transition-all`}
+                className={`bg-white border border-[#F4C4CF] border-t-4 ${borderColor} rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-xs`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center gap-0.5">
@@ -338,7 +335,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
                 <p className="text-sm font-semibold text-[#303030] pt-3 border-t border-[#FFDBE2]">
                   {t.name}
                 </p>
-              </article>
+              </div>
             );
           })}
         </div>
@@ -346,7 +343,7 @@ export function AboutView({ onNavigate }: StaticViewProps) {
 
       {/* G. Our Weekly Timings */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white border-2 border-[#F4C4CF] rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-xs">
+        <div className="bg-white border-2 border-[#F4C4CF] rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-sm">
           <div className="lg:col-span-7 p-8 sm:p-12 space-y-5">
             <div className="space-y-2">
               <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
@@ -442,9 +439,9 @@ export function ContactView({ onNavigate }: StaticViewProps) {
         </p>
       </div>
 
-      {/* Contact Cards */}
+      {/* Contact Info Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 hover:-translate-y-0.5 hover:shadow-sm transition-all">
+        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 shadow-xs">
           <div className="w-11 h-11 rounded-xl bg-[#E34F4D] text-white flex items-center justify-center">
             <MapPin className="w-5 h-5" />
           </div>
@@ -454,7 +451,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
           </p>
         </div>
 
-        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 hover:-translate-y-0.5 hover:shadow-sm transition-all">
+        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 shadow-xs">
           <div className="w-11 h-11 rounded-xl bg-[#FD85B2] text-white flex items-center justify-center">
             <Phone className="w-5 h-5" />
           </div>
@@ -468,7 +465,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
           <p className="text-xs text-[#4A4A4A]">Direct orders &amp; celebration inquiries</p>
         </div>
 
-        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 hover:-translate-y-0.5 hover:shadow-sm transition-all">
+        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 shadow-xs">
           <div className="w-11 h-11 rounded-xl bg-[#EAC76F] text-[#303030] flex items-center justify-center">
             <Mail className="w-5 h-5" />
           </div>
@@ -481,7 +478,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
           </a>
         </div>
 
-        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 hover:-translate-y-0.5 hover:shadow-sm transition-all">
+        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-2.5 shadow-xs">
           <div className="w-11 h-11 rounded-xl bg-[#A8A3D8] text-white flex items-center justify-center">
             <Clock className="w-5 h-5" />
           </div>
@@ -491,8 +488,8 @@ export function ContactView({ onNavigate }: StaticViewProps) {
         </div>
       </div>
 
-      {/* WhatsApp & Social Quick Bar */}
-      <div className="bg-gradient-to-r from-[#E34F4D] via-[#EC5F6E] to-[#FD85B2] rounded-3xl p-6 sm:p-8 text-white flex flex-col md:flex-row items-center justify-between gap-6">
+      {/* WhatsApp & Directions Quick Bar */}
+      <div className="bg-[#E34F4D] rounded-3xl p-6 sm:p-8 text-white flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
         <div className="space-y-1 text-center md:text-left">
           <h2 className="font-display text-2xl sm:text-3xl">Connect with Cake Plus Directly</h2>
           <p className="text-sm text-white/95">
@@ -504,7 +501,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
             href={getWhatsAppUrl()}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-5 py-3 bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 shadow-md transition-all hover:-translate-y-0.5"
+            className="px-5 py-3 bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 shadow-md transition-colors"
           >
             <MessageCircle className="w-4 h-4" />
             WhatsApp Cake+
@@ -513,7 +510,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
             href={CAKEPLUS_BRAND.googleMapsDirectionsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-5 py-3 bg-white text-[#E34F4D] hover:bg-[#FFF7F8] text-sm font-semibold rounded-xl inline-flex items-center gap-2 shadow-sm transition-all hover:-translate-y-0.5"
+            className="px-5 py-3 bg-white text-[#E34F4D] hover:bg-[#FFF7F8] text-sm font-semibold rounded-xl inline-flex items-center gap-2 shadow-sm transition-colors"
           >
             <Navigation className="w-4 h-4" />
             Get Directions
@@ -534,7 +531,6 @@ export function ContactView({ onNavigate }: StaticViewProps) {
           </div>
           <CakePlusMap />
 
-          {/* Social Links & Full Weekly Hours */}
           <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-[#E34F4D] mb-1">
@@ -545,36 +541,26 @@ export function ContactView({ onNavigate }: StaticViewProps) {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <a
-                href={CAKEPLUS_BRAND.facebook}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] hover:border-[#1877F2] hover:text-[#1877F2] text-xs font-semibold text-[#303030] transition-colors"
-              >
-                Facebook
-              </a>
-              <a
-                href={CAKEPLUS_BRAND.instagram}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] hover:border-[#E1306C] hover:text-[#E1306C] text-xs font-semibold text-[#303030] transition-colors"
-              >
-                Instagram
-              </a>
-              <a
-                href={CAKEPLUS_BRAND.youtube}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] hover:border-[#FF0000] hover:text-[#FF0000] text-xs font-semibold text-[#303030] transition-colors"
-              >
-                YouTube
-              </a>
+              {[
+                { label: 'Facebook', href: CAKEPLUS_BRAND.facebook, cls: 'hover:border-[#1877F2] hover:text-[#1877F2]' },
+                { label: 'Instagram', href: CAKEPLUS_BRAND.instagram, cls: 'hover:border-[#E1306C] hover:text-[#E1306C]' },
+                { label: 'YouTube', href: CAKEPLUS_BRAND.youtube, cls: 'hover:border-[#FF0000] hover:text-[#FF0000]' },
+              ].map((s) => (
+                <a
+                  key={s.label}
+                  href={s.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`px-4 py-2 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] ${s.cls} text-xs font-semibold text-[#303030] transition-colors`}
+                >
+                  {s.label}
+                </a>
+              ))}
             </div>
           </div>
         </div>
 
-        {/* Contact Inquiry Form matching cakeplus.in/contact-us/ */}
-        <div className="lg:col-span-5 bg-white border-2 border-[#F4C4CF] rounded-3xl p-6 sm:p-8 space-y-5 shadow-xs">
+        <div className="lg:col-span-5 bg-white border-2 border-[#F4C4CF] rounded-3xl p-6 sm:p-8 space-y-5 shadow-sm">
           <div className="space-y-1.5">
             <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
               Quick Enquiry
@@ -663,7 +649,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setSubmitted(true)}
-              className="w-full py-3 px-5 bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full py-3 px-5 bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-sm"
             >
               <MessageCircle className="w-4 h-4" />
               Send Enquiry on WhatsApp
@@ -689,7 +675,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
         </div>
       </div>
 
-      {/* Weekly Timings Reference Table */}
+      {/* Weekly Timings Reference */}
       <div className="bg-white border border-[#F4C4CF] rounded-3xl p-6 sm:p-8">
         <h2 className="font-display text-2xl text-[#303030] mb-4">Weekly Opening Hours</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

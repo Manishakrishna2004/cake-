@@ -42,7 +42,7 @@ export function Header({
   const isOwner = userProfile?.role === 'owner';
   const isKitchen = userProfile?.role === 'kitchen' || isOwner;
 
-  // Clean 5-link primary navigation matching cakeplus.in request
+  // Clean 5-link primary navigation matching cakeplus.in
   const mainNavItems: { label: string; target: AppView; category?: string }[] = [
     { label: 'Home', target: 'store' },
     { label: 'About', target: 'about' },
@@ -68,16 +68,16 @@ export function Header({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-[#F4C4CF] shadow-xs">
-      {/* Slim Top Contact Strip matching cakeplus.in */}
-      <div className="bg-gradient-to-r from-[#E34F4D] via-[#E85D78] to-[#FD85B2] text-white text-[11px] sm:text-xs">
+    <header className="sticky top-0 z-40 bg-white border-b border-[#F4C4CF] shadow-xs">
+      {/* Slim Top Contact Strip */}
+      <div className="bg-[#E34F4D] text-white text-[11px] sm:text-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-8 flex items-center justify-between gap-4">
           <p className="truncate font-medium">
             Pooluvapatti, Tiruppur · {CAKEPLUS_BRAND.hoursSummary}
           </p>
           <a
             href={CAKEPLUS_BRAND.phoneHref}
-            className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 hover:opacity-90"
+            className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
           >
             <Phone className="w-3 h-3" />
             <span>{CAKEPLUS_BRAND.phoneDisplay}</span>
@@ -90,7 +90,7 @@ export function Header({
         {/* Authentic Cake+ Logo */}
         <button
           onClick={() => handleNav('store')}
-          className="flex items-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+          className="flex items-center shrink-0 cursor-pointer"
           aria-label="Cake Plus Home"
         >
           <img
@@ -101,7 +101,7 @@ export function Header({
           />
         </button>
 
-        {/* Simple, Uncluttered 5-Item Nav */}
+        {/* Clean 5-Item Nav */}
         <nav className="hidden lg:flex items-center gap-7 text-[15px] font-medium text-[#303030]">
           {mainNavItems.map((item) => {
             const active =
@@ -110,16 +110,14 @@ export function Header({
               <button
                 key={item.target}
                 onClick={() => handleNav(item.target, item.category)}
-                className={`relative py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer group ${
+                className={`relative py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active ? 'text-[#E34F4D] font-semibold' : 'hover:text-[#E34F4D]'
                 }`}
               >
                 {item.label}
-                <span
-                  className={`absolute left-0 right-0 -bottom-0.5 h-0.5 rounded-full bg-[#E34F4D] transition-transform origin-left ${
-                    active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'
-                  }`}
-                />
+                {active && (
+                  <span className="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#E34F4D]" />
+                )}
               </button>
             );
           })}
@@ -175,7 +173,11 @@ export function Header({
               >
                 <User className="w-3.5 h-3.5 text-[#E34F4D]" />
                 <span className="max-w-[96px] truncate">{userProfile.name.split(' ')[0]}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#6E6E6E]" />
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[#6E6E6E] transition-transform ${
+                    accountMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
 
               {accountMenuOpen && (
@@ -190,14 +192,14 @@ export function Header({
                   </div>
                   <button
                     onClick={() => handleNav('orders')}
-                    className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer"
+                    className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
                   >
                     <Package className="w-3.5 h-3.5" />
                     My Orders &amp; Tracking
                   </button>
                   <button
                     onClick={() => handleNav('account')}
-                    className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer"
+                    className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
                   >
                     <User className="w-3.5 h-3.5" />
                     Profile &amp; Addresses
@@ -205,7 +207,7 @@ export function Header({
                   {isKitchen && (
                     <button
                       onClick={() => handleNav('kitchen')}
-                      className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer"
+                      className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
                       <ChefHat className="w-3.5 h-3.5" />
                       Kitchen Dashboard
@@ -214,7 +216,7 @@ export function Header({
                   {isOwner && (
                     <button
                       onClick={() => handleNav('owner')}
-                      className="w-full px-4 py-2 text-left text-xs font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] flex items-center gap-2.5 cursor-pointer"
+                      className="w-full px-4 py-2 text-left text-xs font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
                       <LayoutDashboard className="w-3.5 h-3.5" />
                       Owner Dashboard
@@ -226,7 +228,7 @@ export function Header({
                         setAccountMenuOpen(false);
                         onSignOut();
                       }}
-                      className="w-full px-4 py-2 text-left text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] flex items-center gap-2.5 cursor-pointer"
+                      className="w-full px-4 py-2 text-left text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       Sign Out
@@ -254,81 +256,83 @@ export function Header({
         </div>
       </div>
 
-      {/* Responsive Drawer */}
+      {/* Responsive Mobile Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden border-t border-[#F4C4CF] bg-white px-4 py-3 space-y-1 shadow-md">
-          {mainNavItems.map((item) => {
-            const active =
-              view === item.target || (item.target === 'cakes' && view === 'catalog');
-            return (
-              <button
-                key={item.target}
-                onClick={() => handleNav(item.target, item.category)}
-                className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-xl cursor-pointer ${
-                  active
-                    ? 'bg-[#FFF0F3] text-[#E34F4D] font-semibold'
-                    : 'text-[#303030] hover:bg-[#FFF7F8]'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-          <button
-            onClick={() => handleNav('custom-cake')}
-            className="w-full text-left px-3 py-2.5 text-sm font-medium text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer flex items-center gap-2"
-          >
-            <Cake className="w-4 h-4" />
-            Custom Cake Studio
-          </button>
-          {userProfile ? (
-            <div className="border-t border-[#FFDBE2] pt-2 mt-2 space-y-1">
-              <button
-                onClick={() => handleNav('orders')}
-                className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
-              >
-                My Orders &amp; Tracking
-              </button>
-              <button
-                onClick={() => handleNav('account')}
-                className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
-              >
-                Profile &amp; Addresses
-              </button>
-              {isKitchen && (
+        <div className="lg:hidden border-t border-[#F4C4CF] bg-white shadow-md">
+          <div className="px-4 py-3 space-y-1">
+            {mainNavItems.map((item) => {
+              const active =
+                view === item.target || (item.target === 'cakes' && view === 'catalog');
+              return (
                 <button
-                  onClick={() => handleNav('kitchen')}
+                  key={item.target}
+                  onClick={() => handleNav(item.target, item.category)}
+                  className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-xl cursor-pointer ${
+                    active
+                      ? 'bg-[#FFF0F3] text-[#E34F4D] font-semibold'
+                      : 'text-[#303030] hover:bg-[#FFF7F8]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => handleNav('custom-cake')}
+              className="w-full text-left px-3 py-2.5 text-sm font-medium text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer flex items-center gap-2"
+            >
+              <Cake className="w-4 h-4" />
+              Custom Cake Studio
+            </button>
+            {userProfile ? (
+              <div className="border-t border-[#FFDBE2] pt-2 mt-2 space-y-1">
+                <button
+                  onClick={() => handleNav('orders')}
                   className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
                 >
-                  Kitchen Dashboard
+                  My Orders &amp; Tracking
                 </button>
-              )}
-              {isOwner && (
                 <button
-                  onClick={() => handleNav('owner')}
-                  className="w-full text-left px-3 py-2 text-sm font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                  onClick={() => handleNav('account')}
+                  className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
                 >
-                  Owner Dashboard
+                  Profile &amp; Addresses
                 </button>
-              )}
+                {isKitchen && (
+                  <button
+                    onClick={() => handleNav('kitchen')}
+                    className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                  >
+                    Kitchen Dashboard
+                  </button>
+                )}
+                {isOwner && (
+                  <button
+                    onClick={() => handleNav('owner')}
+                    className="w-full text-left px-3 py-2 text-sm font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                  >
+                    Owner Dashboard
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onSignOut();
+                  }}
+                  className="w-full text-left px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl cursor-pointer"
+                >
+                  Sign Out
+                </button>
+              </div>
+            ) : (
               <button
-                onClick={() => {
-                  setMobileOpen(false);
-                  onSignOut();
-                }}
-                className="w-full text-left px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl cursor-pointer"
+                onClick={() => handleNav('login')}
+                className="w-full text-left px-3 py-2.5 text-sm font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
               >
-                Sign Out
+                Log In / Register
               </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => handleNav('login')}
-              className="w-full text-left px-3 py-2.5 text-sm font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
-            >
-              Log In / Register
-            </button>
-          )}
+            )}
+          </div>
         </div>
       )}
     </header>

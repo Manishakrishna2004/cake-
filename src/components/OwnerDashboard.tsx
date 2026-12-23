@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   ShoppingBag,
+  SlidersHorizontal,
   Trash2,
   Users,
   X,
@@ -48,6 +49,7 @@ import {
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
   PRODUCT_CATEGORIES,
+  type CustomCakeOptionsConfig,
   type KitchenStaff,
   type Order,
   type OrderStatus,
@@ -56,9 +58,10 @@ import {
   type UserProfile,
   type UserRole,
 } from '../types/bakery';
+import { CustomCakeOptionsEditor } from './CustomCakeOptionsEditor';
 import { SafeImage } from './SafeImage';
 
-type OwnerTab = 'overview' | 'orders' | 'products' | 'customers' | 'kitchen' | 'reports';
+type OwnerTab = 'overview' | 'orders' | 'products' | 'custom-options' | 'customers' | 'kitchen' | 'reports';
 
 const ALL_ORDER_STATUSES: OrderStatus[] = [
   'Order Received',
@@ -77,6 +80,8 @@ interface OwnerDashboardProps {
   products: Product[];
   orders: Order[];
   staff: KitchenStaff[];
+  customOptions: CustomCakeOptionsConfig;
+  onCustomOptionsSaved: (next: CustomCakeOptionsConfig) => void;
   onToast: (message: string) => void;
 }
 
@@ -85,6 +90,8 @@ export function OwnerDashboard({
   products,
   orders,
   staff,
+  customOptions,
+  onCustomOptionsSaved,
   onToast,
 }: OwnerDashboardProps) {
   const [tab, setTab] = useState<OwnerTab>('overview');
@@ -99,6 +106,8 @@ export function OwnerDashboard({
   const [orderStatus, setOrderStatus] = useState<OrderStatus>('Confirmed');
   const [orderPayment, setOrderPayment] = useState<Order['paymentStatus']>('pending');
   const [orderNotes, setOrderNotes] = useState('');
+  const [orderQuotePrice, setOrderQuotePrice] = useState('');
+  const [orderQuoteNote, setOrderQuoteNote] = useState('');
 
   const [productSearch, setProductSearch] = useState('');
   const [showProductForm, setShowProductForm] = useState(false);
@@ -232,19 +241,52 @@ export function OwnerDashboard({
     setOrderStatus(order.status);
     setOrderPayment(order.paymentStatus);
     setOrderNotes(order.kitchenNotes);
+    if (order.customCake) {
+      const existingConfirmed = order.customCake.confirmedPrice ?? order.subtotal;
+      setOrderQuotePrice(
+        existingConfirmed > 0 ? String(existingConfirmed) : String(order.customCake.estimatedPrice || '')
+      );
+      setOrderQuoteNote(order.customCake.quoteNote ?? '');
+    } else {
+      setOrderQuotePrice('');
+      setOrderQuoteNote('');
+    }
   };
 
   const handleSaveOrder = async () => {
     if (!selectedOrder) return;
     const member = staff.find((s) => s.id === orderAssignId);
-    await updateOrderByOwner(selectedOrder, {
+    const patch: Parameters<typeof updateOrderByOwner>[1] = {
       status: orderStatus,
       assignedStaffId: orderAssignId,
       assignedStaffName: member?.name ?? '',
       prepDeadline: orderDeadline,
       kitchenNotes: orderNotes,
       paymentStatus: orderPayment,
-    });
+    };
+
+    if (selectedOrder.customCake) {
+      const parsedPrice = Number(orderQuotePrice);
+      const confirmQuote =
+        !Number.isNaN(parsedPrice) && parsedPrice > 0 && orderStatus !== 'Rejected';
+      const updatedSpec = {
+        ...selectedOrder.customCake,
+        quoteNote: orderQuoteNote.trim(),
+        ...(confirmQuote
+          ? {
+              confirmedPrice: Math.round(parsedPrice),
+              quoteStatus: 'confirmed' as const,
+            }
+          : {}),
+      };
+      patch.customCake = updatedSpec;
+      if (confirmQuote) {
+        patch.subtotal = Math.round(parsedPrice);
+        patch.total = Math.round(parsedPrice) + selectedOrder.deliveryFee;
+      }
+    }
+
+    await updateOrderByOwner(selectedOrder, patch);
     onToast(`Order ${selectedOrder.orderNumber} updated.`);
     setSelectedOrder(null);
   };
@@ -393,6 +435,7 @@ export function OwnerDashboard({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'orders', label: 'Orders', icon: ClipboardList },
     { id: 'products', label: `Products (${products.length})`, icon: ShoppingBag },
+    { id: 'custom-options', label: 'Custom Options', icon: SlidersHorizontal },
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'kitchen', label: 'Kitchen Team', icon: ChefHat },
     { id: 'reports', label: 'Broadcasts & Reports', icon: BarChart3 },
@@ -615,8 +658,14 @@ export function OwnerDashboard({
                         <td className="px-4 py-3.5 text-xs font-semibold text-[#303030]">
                           {o.status}
                         </td>
-                        <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-[#E34F4D] tabular-nums">
-                          {formatCurrency(o.total)}
+                        <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold tabular-nums">
+                          {o.customCake?.quoteStatus === 'pending_quote' ? (
+                            <span className="text-[#B45309] font-sans font-semibold">
+                              Quote Pending
+                            </span>
+                          ) : (
+                            <span className="text-[#E34F4D]">{formatCurrency(o.total)}</span>
+                          )}
                         </td>
                         <td className="px-4 py-3.5 text-right">
                           <button
@@ -718,6 +767,14 @@ export function OwnerDashboard({
             </>
           )}
         </div>
+      )}
+
+      {tab === 'custom-options' && (
+        <CustomCakeOptionsEditor
+          config={customOptions}
+          onSaved={onCustomOptionsSaved}
+          onToast={onToast}
+        />
       )}
 
       {tab === 'customers' && (
@@ -1043,28 +1100,104 @@ export function OwnerDashboard({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {selectedOrder.customCake && (
-              <div className="p-4 bg-[#FFF7F8] border border-[#F4C4CF] rounded-2xl space-y-2 text-xs">
-                <p className="font-semibold text-[#303030]">Custom Cake Requirements</p>
-                {selectedOrder.customCake.referenceImageId && (
-                  <div className="w-36 h-36 rounded-xl overflow-hidden bg-white border border-[#F4C4CF]">
-                    <SafeImage
-                      imageId={selectedOrder.customCake.referenceImageId}
-                      alt="Custom cake reference"
-                      className="w-full h-full object-cover"
-                    />
+            {selectedOrder.customCake && (() => {
+              const cc = selectedOrder.customCake;
+              const refIds = cc.referenceImageIds?.length
+                ? cc.referenceImageIds
+                : cc.referenceImageId
+                  ? [cc.referenceImageId]
+                  : [];
+              return (
+                <div className="p-4 bg-[#FFF7F8] border border-[#F4C4CF] rounded-2xl space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-[#303030]">Custom Cake Requirements</p>
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg ${
+                        cc.quoteStatus === 'confirmed'
+                          ? 'bg-[#ECFDF5] text-[#2F5E4E]'
+                          : 'bg-[#FFFBEB] text-[#B45309]'
+                      }`}
+                    >
+                      {cc.quoteStatus === 'confirmed' ? 'Quote Confirmed' : 'Quote Pending'}
+                    </span>
                   </div>
-                )}
-                <p className="text-[#4A4A4A]">
-                  {selectedOrder.customCake.cakeType ? `${selectedOrder.customCake.cakeType} · ` : ''}
-                  {selectedOrder.customCake.flavour} · {selectedOrder.customCake.size} ·{' '}
-                  {selectedOrder.customCake.designStyle} · {selectedOrder.customCake.colorCombination}
-                </p>
-                {selectedOrder.customCake.messageOnCake && (
-                  <p className="italic text-[#303030]">Message: “{selectedOrder.customCake.messageOnCake}”</p>
-                )}
-              </div>
-            )}
+                  {refIds.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {refIds.map((imgId, idx) => (
+                        <div
+                          key={`${imgId}-${idx}`}
+                          className="aspect-square rounded-xl overflow-hidden bg-white border border-[#F4C4CF]"
+                        >
+                          <SafeImage
+                            imageId={imgId}
+                            alt={`Custom cake reference ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[#4A4A4A]">
+                    {cc.occasion ? `${cc.occasion} · ` : ''}
+                    {cc.shape ? `${cc.shape} · ` : ''}
+                    {cc.cakeType ? `${cc.cakeType} · ` : ''}
+                    {cc.flavour} · {cc.size}
+                  </p>
+                  {(cc.frosting || cc.filling) && (
+                    <p className="text-[#4A4A4A]">
+                      {cc.frosting ? `Frosting: ${cc.frosting}` : ''}
+                      {cc.frosting && cc.filling ? ' · ' : ''}
+                      {cc.filling ? `Filling: ${cc.filling}` : ''}
+                    </p>
+                  )}
+                  <p className="text-[#4A4A4A]">
+                    Design: {cc.designStyle || 'See photo'} · Colours: {cc.colorCombination || 'See photo'}
+                  </p>
+                  {cc.decorations && cc.decorations.length > 0 && (
+                    <p className="text-[#303030]">
+                      Decorations: <strong>{cc.decorations.join(', ')}</strong>
+                    </p>
+                  )}
+                  {cc.messageOnCake && (
+                    <p className="italic text-[#303030]">Message: “{cc.messageOnCake}”</p>
+                  )}
+                  {cc.dietaryNotes && (
+                    <p className="text-[#B91C1C] font-semibold">Dietary: {cc.dietaryNotes}</p>
+                  )}
+                  {cc.additionalInstructions && (
+                    <p className="text-[#4A4A4A]">Notes: {cc.additionalInstructions}</p>
+                  )}
+
+                  <div className="pt-3 border-t border-[#F4C4CF] grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                        Confirmed Cake Price (₹) — Base Ref: {formatCurrency(cc.estimatedPrice)}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={orderQuotePrice}
+                        onChange={(e) => setOrderQuotePrice(e.target.value)}
+                        placeholder="Final cake price in ₹"
+                        className="w-full px-3 py-2 text-sm bg-white border border-[#F4C4CF] rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                        Customer Quote Note (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={orderQuoteNote}
+                        onChange={(e) => setOrderQuoteNote(e.target.value)}
+                        placeholder="e.g., Includes fondant topper & advance note"
+                        className="w-full px-3 py-2 text-xs bg-white border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <select value={orderStatus} onChange={(e) => setOrderStatus(e.target.value as OrderStatus)} className="px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white">
                 {ALL_ORDER_STATUSES.map((s) => (

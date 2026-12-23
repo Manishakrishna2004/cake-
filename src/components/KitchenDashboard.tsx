@@ -185,43 +185,84 @@ export function KitchenDashboard({ orders, onToast }: KitchenDashboardProps) {
                     ))}
                   </ul>
 
-                  {order.customCake && (
-                    <div className="p-4 bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl space-y-2 text-xs">
-                      {order.customCake.referenceImageId && (
-                        <div className="aspect-[16/10] w-full max-w-[240px] rounded-lg overflow-hidden bg-white border border-[#F4C4CF]">
-                          <SafeImage
-                            imageId={order.customCake.referenceImageId}
-                            alt="Customer cake reference"
-                            className="w-full h-full object-cover"
-                          />
+                  {order.customCake && (() => {
+                    const cc = order.customCake;
+                    const refIds = cc.referenceImageIds?.length
+                      ? cc.referenceImageIds
+                      : cc.referenceImageId
+                        ? [cc.referenceImageId]
+                        : [];
+                    return (
+                      <div className="p-4 bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold uppercase tracking-wider text-[11px] text-[#E34F4D]">
+                            Custom Cake Spec
+                          </span>
+                          {cc.quoteStatus === 'pending_quote' ? (
+                            <span className="text-[11px] font-semibold text-[#B45309]">
+                              Awaiting Owner Quote
+                            </span>
+                          ) : cc.quoteStatus === 'confirmed' ? (
+                            <span className="text-[11px] font-semibold text-[#2F5E4E]">
+                              Owner Confirmed
+                            </span>
+                          ) : null}
                         </div>
-                      )}
-                      <p className="text-[#303030]">
-                        <strong>{order.customCake.cakeType || 'Custom'}</strong> ·{' '}
-                        {order.customCake.flavour} · {order.customCake.size} (
-                        {order.customCake.weight})
-                      </p>
-                      <p className="text-[#4A4A4A]">
-                        Design: {order.customCake.designStyle} · Colours:{' '}
-                        {order.customCake.colorCombination}
-                      </p>
-                      {order.customCake.messageOnCake && (
-                        <p className="italic text-[#303030]">
-                          Message: “{order.customCake.messageOnCake}”
+                        {refIds.length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {refIds.map((imgId, i) => (
+                              <div
+                                key={`${imgId}-${i}`}
+                                className="aspect-square rounded-lg overflow-hidden bg-white border border-[#F4C4CF]"
+                              >
+                                <SafeImage
+                                  imageId={imgId}
+                                  alt={`Customer cake reference ${i + 1}`}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <p className="text-[#303030]">
+                          <strong>{cc.cakeType || 'Custom'}</strong>
+                          {cc.occasion ? ` · ${cc.occasion}` : ''}
+                          {cc.shape ? ` · ${cc.shape}` : ''} · {cc.flavour} · {cc.size} ({cc.weight})
                         </p>
-                      )}
-                      {order.customCake.dietaryNotes && (
-                        <p className="text-[#B91C1C] font-semibold">
-                          Dietary: {order.customCake.dietaryNotes}
-                        </p>
-                      )}
-                      {order.customCake.additionalInstructions && (
+                        {(cc.frosting || cc.filling) && (
+                          <p className="text-[#4A4A4A]">
+                            {cc.frosting ? `Frosting: ${cc.frosting}` : ''}
+                            {cc.frosting && cc.filling ? ' · ' : ''}
+                            {cc.filling ? `Filling: ${cc.filling}` : ''}
+                          </p>
+                        )}
                         <p className="text-[#4A4A4A]">
-                          Notes: {order.customCake.additionalInstructions}
+                          Design: {cc.designStyle || 'See reference'} · Colours:{' '}
+                          {cc.colorCombination || 'See reference'}
                         </p>
-                      )}
-                    </div>
-                  )}
+                        {cc.decorations && cc.decorations.length > 0 && (
+                          <p className="text-[#303030]">
+                            Decorations: <strong>{cc.decorations.join(', ')}</strong>
+                          </p>
+                        )}
+                        {cc.messageOnCake && (
+                          <p className="italic text-[#303030]">
+                            Message: “{cc.messageOnCake}”
+                          </p>
+                        )}
+                        {cc.dietaryNotes && (
+                          <p className="text-[#B91C1C] font-semibold">
+                            Dietary: {cc.dietaryNotes}
+                          </p>
+                        )}
+                        {cc.additionalInstructions && (
+                          <p className="text-[#4A4A4A]">
+                            Notes: {cc.additionalInstructions}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <input
                     type="text"

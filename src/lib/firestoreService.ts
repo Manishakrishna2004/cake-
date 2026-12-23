@@ -21,11 +21,13 @@ import {
   OWNER_EMAIL,
   OWNER_INBOX_UID,
 } from './firebase';
-import { CAKEPLUS_CATALOG_PRODUCTS } from './seedData';
+import { CAKEPLUS_CATALOG_PRODUCTS, DEFAULT_CUSTOM_CAKE_OPTIONS } from './seedData';
 import { daysUntilDate, formatCurrency } from './dateUtils';
 import type {
   Address,
   BakeryNotification,
+  CustomCakeOptionsConfig,
+  CustomCakeSpec,
   KitchenStaff,
   NotificationType,
   Order,
@@ -454,13 +456,16 @@ export async function createOrder(
 
     await setDoc(doc(db, 'orders', orderId), orderDoc);
 
+    const isPendingQuote = payload.customCake?.quoteStatus === 'pending_quote';
     const dedupeKey = `new_order_${orderId}_${OWNER_INBOX_UID}`;
     await setDoc(doc(db, 'notifications', dedupeKey), {
       recipientUid: OWNER_INBOX_UID,
       recipientRole: 'owner',
       type: 'new_order',
-      title: `New Order ${orderNumber}`.slice(0, 160),
-      message: `${payload.customerName} placed a ${payload.orderType.replace('_', ' ')} order due ${payload.deliveryDate} (${formatCurrency(payload.total)}).`.slice(0, 500),
+      title: `${isPendingQuote ? 'Custom Quote Request' : 'New Order'} ${orderNumber}`.slice(0, 160),
+      message: isPendingQuote
+        ? `${payload.customerName} requested a custom cake quote due ${payload.deliveryDate} (${payload.customCake?.flavour}, ${payload.customCake?.weight}). Review & confirm final price.`
+        : `${payload.customerName} placed a ${payload.orderType.replace('_', ' ')} order due ${payload.deliveryDate} (${formatCurrency(payload.total)}).`.slice(0, 500),
       orderId,
       orderNumber,
       isRead: false,
@@ -483,6 +488,9 @@ export async function updateOrderByOwner(
     prepDeadline?: string;
     kitchenNotes?: string;
     paymentStatus?: Order['paymentStatus'];
+    customCake?: CustomCakeSpec;
+    subtotal?: number;
+    total?: number;
   }
 ): Promise<void> {
   const ref = doc(db, 'orders', order.id);
@@ -495,18 +503,37 @@ export async function updateOrderByOwner(
     if (patch.prepDeadline !== undefined) updateData.prepDeadline = patch.prepDeadline;
     if (patch.kitchenNotes !== undefined) updateData.kitchenNotes = patch.kitchenNotes.slice(0, 600);
     if (patch.paymentStatus !== undefined) updateData.paymentStatus = patch.paymentStatus;
+    if (patch.customCake !== undefined) updateData.customCake = patch.customCake;
+    if (patch.subtotal !== undefined) updateData.subtotal = Number(patch.subtotal);
+    if (patch.total !== undefined) updateData.total = Number(patch.total);
 
     await updateDoc(ref, updateData);
 
-    if (patch.status && patch.status !== order.status) {
-      const slug = patch.status.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+    const quoteJustConfirmed =
+      patch.customCake?.quoteStatus === 'confirmed' &&
+      order.customCake?.quoteStatus !== 'confirmed';
+    const priceChanged =
+      patch.customCake?.confirmedPrice !== undefined &&
+      patch.customCake.confirmedPrice !== order.customCake?.confirmedPrice;
+
+    if ((patch.status && patch.status !== order.status) || quoteJustConfirmed || priceChanged) {
+      const nextStatus = patch.status ?? order.status;
+      const slug = (quoteJustConfirmed ? 'quote_confirmed_' : '') +
+        nextStatus.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
       const dedupeKey = `order_status_${order.id}_${slug}`;
+      const priceText =
+        patch.customCake?.quoteStatus === 'confirmed' && patch.total !== undefined
+          ? ` Confirmed quote total: ${formatCurrency(patch.total)}.`
+          : '';
+      const noteText = patch.customCake?.quoteNote ? ` Note: ${patch.customCake.quoteNote}` : '';
       await setDoc(doc(db, 'notifications', dedupeKey), {
         recipientUid: order.customerId,
         recipientRole: 'customer',
         type: 'order_status',
-        title: `Order ${order.orderNumber}: ${patch.status}`.slice(0, 160),
-        message: `Your Cake Plus order status is now ${patch.status}. Scheduled ${order.fulfillmentType} date: ${order.deliveryDate}.`.slice(0, 500),
+        title: quoteJustConfirmed
+          ? `Quote Confirmed: ${order.orderNumber}`.slice(0, 160)
+          : `Order ${order.orderNumber}: ${nextStatus}`.slice(0, 160),
+        message: `Your Cake Plus order status is now ${nextStatus}.${priceText}${noteText} Scheduled ${order.fulfillmentType} date: ${order.deliveryDate}.`.slice(0, 500),
         orderId: order.id,
         orderNumber: order.orderNumber,
         isRead: false,
@@ -683,5 +710,51 @@ export async function fetchAllUsers(): Promise<UserProfile[]> {
     return snap.docs.map((d) => d.data() as UserProfile);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+}
+
+export async function fetchCustomCakeOptions(): Promise<CustomCakeOptionsConfig> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'customCakeOptions'));
+    if (!snap.exists()) return DEFAULT_CUSTOM_CAKE_OPTIONS;
+    const data = snap.data() as Partial<CustomCakeOptionsConfig>;
+    return {
+      occasions: data.occasions?.length ? data.occasions : DEFAULT_CUSTOM_CAKE_OPTIONS.occasions,
+      shapes: data.shapes?.length ? data.shapes : DEFAULT_CUSTOM_CAKE_OPTIONS.shapes,
+      cakeTypes: data.cakeTypes?.length ? data.cakeTypes : DEFAULT_CUSTOM_CAKE_OPTIONS.cakeTypes,
+      flavours: data.flavours?.length ? data.flavours : DEFAULT_CUSTOM_CAKE_OPTIONS.flavours,
+      sizes: data.sizes?.length ? data.sizes : DEFAULT_CUSTOM_CAKE_OPTIONS.sizes,
+      frostings: data.frostings?.length ? data.frostings : DEFAULT_CUSTOM_CAKE_OPTIONS.frostings,
+      fillings: data.fillings?.length ? data.fillings : DEFAULT_CUSTOM_CAKE_OPTIONS.fillings,
+      colors: data.colors?.length ? data.colors : DEFAULT_CUSTOM_CAKE_OPTIONS.colors,
+      themes: data.themes?.length ? data.themes : DEFAULT_CUSTOM_CAKE_OPTIONS.themes,
+      decorations: data.decorations?.length
+        ? data.decorations
+        : DEFAULT_CUSTOM_CAKE_OPTIONS.decorations,
+      updatedAt: data.updatedAt ?? null,
+    };
+  } catch {
+    return DEFAULT_CUSTOM_CAKE_OPTIONS;
+  }
+}
+
+export async function saveCustomCakeOptions(config: CustomCakeOptionsConfig): Promise<void> {
+  const ref = doc(db, 'settings', 'customCakeOptions');
+  try {
+    await setDoc(ref, {
+      occasions: config.occasions.slice(0, 30),
+      shapes: config.shapes.slice(0, 20),
+      cakeTypes: config.cakeTypes.slice(0, 10),
+      flavours: config.flavours.slice(0, 60),
+      sizes: config.sizes.slice(0, 20),
+      frostings: config.frostings.slice(0, 20),
+      fillings: config.fillings.slice(0, 20),
+      colors: config.colors.slice(0, 30),
+      themes: config.themes.slice(0, 30),
+      decorations: config.decorations.slice(0, 30),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'settings/customCakeOptions');
   }
 }

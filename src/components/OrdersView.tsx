@@ -76,9 +76,15 @@ export function OrdersView({ orders, onNavigate }: OrdersViewProps) {
                   <p className={`text-xs font-semibold ${isRejected ? 'text-[#B91C1C]' : 'text-[#E34F4D]'}`}>
                     {order.status}
                   </p>
-                  <p className="font-mono text-base font-semibold text-[#303030] tabular-nums">
-                    {formatCurrency(order.total)}
-                  </p>
+                  {order.customCake?.quoteStatus === 'pending_quote' ? (
+                    <p className="text-xs font-semibold text-[#B45309] mt-0.5">
+                      Quote Pending Review
+                    </p>
+                  ) : (
+                    <p className="font-mono text-base font-semibold text-[#303030] tabular-nums">
+                      {formatCurrency(order.total)}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -124,87 +130,142 @@ export function OrdersView({ orders, onNavigate }: OrdersViewProps) {
                         </span>
                       )}
                     </div>
-                    <span className="font-mono text-[#303030] tabular-nums shrink-0">
-                      {formatCurrency(item.price * item.quantity)}
+                    <span className="font-mono text-[#303030] tabular-nums shrink-0 text-xs">
+                      {order.customCake?.quoteStatus === 'pending_quote' && item.price === 0
+                        ? `Ref. from ${formatCurrency(order.customCake.estimatedPrice)}`
+                        : formatCurrency(item.price * item.quantity)}
                     </span>
                   </div>
                 ))}
               </div>
 
               {/* Custom Cake Spec */}
-              {order.customCake && (
-                <div className="pt-4 border-t border-[#F4C4CF] grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                  {order.customCake.referenceImageId && (
-                    <div className="md:col-span-3 aspect-square rounded-lg overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF]">
-                      <SafeImage
-                        imageId={order.customCake.referenceImageId}
-                        alt="Uploaded custom cake reference"
-                        className="w-full h-full object-cover"
-                      />
+              {order.customCake && (() => {
+                const cc = order.customCake;
+                const refIds = cc.referenceImageIds?.length
+                  ? cc.referenceImageIds
+                  : cc.referenceImageId
+                    ? [cc.referenceImageId]
+                    : [];
+                return (
+                  <div className="pt-4 border-t border-[#F4C4CF] space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
+                        Custom Cake Requirements ({cc.method === 'upload' ? 'Image Upload' : 'Guided Builder'})
+                      </p>
+                      {cc.quoteStatus === 'pending_quote' && (
+                        <span className="text-[11px] font-semibold text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] px-2.5 py-0.5 rounded-lg">
+                          Awaiting Owner Price Confirmation
+                        </span>
+                      )}
+                      {cc.quoteStatus === 'confirmed' && (
+                        <span className="text-[11px] font-semibold text-[#2F5E4E] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-0.5 rounded-lg">
+                          Quote Confirmed by Owner
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <div
-                    className={
-                      order.customCake.referenceImageId ? 'md:col-span-9' : 'md:col-span-12'
-                    }
-                  >
-                    <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D] mb-2">
-                      Custom Cake Requirements ({order.customCake.method === 'upload' ? 'Image Upload' : 'Guided Form'})
-                    </p>
-                    <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
-                      {order.customCake.cakeType && (
+
+                    {refIds.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {refIds.map((imgId, idx) => (
+                          <div
+                            key={`${imgId}-${idx}`}
+                            className="aspect-square rounded-xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF]"
+                          >
+                            <SafeImage
+                              imageId={imgId}
+                              alt={`Uploaded custom cake reference ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
+                      {cc.occasion && (
+                        <div>
+                          <dt className="text-[#6E6E6E]">Occasion</dt>
+                          <dd className="text-[#303030] font-medium">{cc.occasion}</dd>
+                        </div>
+                      )}
+                      {cc.shape && (
+                        <div>
+                          <dt className="text-[#6E6E6E]">Shape</dt>
+                          <dd className="text-[#303030] font-medium">{cc.shape}</dd>
+                        </div>
+                      )}
+                      {cc.cakeType && (
                         <div>
                           <dt className="text-[#6E6E6E]">Cake Type</dt>
-                          <dd className="text-[#303030] font-medium">{order.customCake.cakeType}</dd>
+                          <dd className="text-[#303030] font-medium">{cc.cakeType}</dd>
                         </div>
                       )}
                       <div>
                         <dt className="text-[#6E6E6E]">Flavour</dt>
-                        <dd className="text-[#303030] font-medium">{order.customCake.flavour}</dd>
+                        <dd className="text-[#303030] font-medium">{cc.flavour}</dd>
                       </div>
                       <div>
                         <dt className="text-[#6E6E6E]">Size &amp; Weight</dt>
                         <dd className="text-[#303030] font-medium">
-                          {order.customCake.size} ({order.customCake.weight})
+                          {cc.size} ({cc.weight})
                         </dd>
                       </div>
-                      {order.customCake.occasion && (
+                      {cc.frosting && (
                         <div>
-                          <dt className="text-[#6E6E6E]">Occasion</dt>
-                          <dd className="text-[#303030] font-medium">{order.customCake.occasion}</dd>
+                          <dt className="text-[#6E6E6E]">Frosting</dt>
+                          <dd className="text-[#303030] font-medium">{cc.frosting}</dd>
                         </div>
                       )}
-                      {order.customCake.designStyle && (
+                      {cc.filling && (
                         <div>
-                          <dt className="text-[#6E6E6E]">Design</dt>
-                          <dd className="text-[#303030] font-medium">{order.customCake.designStyle}</dd>
+                          <dt className="text-[#6E6E6E]">Filling</dt>
+                          <dd className="text-[#303030] font-medium">{cc.filling}</dd>
                         </div>
                       )}
-                      {order.customCake.colorCombination && (
+                      {cc.designStyle && (
+                        <div>
+                          <dt className="text-[#6E6E6E]">Design Theme</dt>
+                          <dd className="text-[#303030] font-medium">{cc.designStyle}</dd>
+                        </div>
+                      )}
+                      {cc.colorCombination && (
                         <div>
                           <dt className="text-[#6E6E6E]">Colour Palette</dt>
-                          <dd className="text-[#303030] font-medium">
-                            {order.customCake.colorCombination}
-                          </dd>
+                          <dd className="text-[#303030] font-medium">{cc.colorCombination}</dd>
                         </div>
                       )}
-                      {order.customCake.messageOnCake && (
-                        <div>
-                          <dt className="text-[#6E6E6E]">Message</dt>
-                          <dd className="text-[#303030] font-medium italic">
-                            “{order.customCake.messageOnCake}”
-                          </dd>
+                      {cc.decorations && cc.decorations.length > 0 && (
+                        <div className="col-span-2 sm:col-span-3">
+                          <dt className="text-[#6E6E6E]">Additional Decorations</dt>
+                          <dd className="text-[#303030] font-medium">{cc.decorations.join(', ')}</dd>
+                        </div>
+                      )}
+                      {cc.messageOnCake && (
+                        <div className="col-span-2 sm:col-span-3">
+                          <dt className="text-[#6E6E6E]">Message on Cake</dt>
+                          <dd className="text-[#303030] font-medium italic">“{cc.messageOnCake}”</dd>
                         </div>
                       )}
                     </dl>
-                    {order.customCake.additionalInstructions && (
-                      <p className="mt-3 text-xs text-[#4A4A4A]">
-                        Notes: {order.customCake.additionalInstructions}
+                    {cc.dietaryNotes && (
+                      <p className="text-xs text-[#B91C1C] font-medium">
+                        Dietary notes: {cc.dietaryNotes}
+                      </p>
+                    )}
+                    {cc.additionalInstructions && (
+                      <p className="text-xs text-[#4A4A4A]">
+                        Notes: {cc.additionalInstructions}
+                      </p>
+                    )}
+                    {cc.quoteNote && (
+                      <p className="text-xs text-[#2F5E4E] bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg px-3.5 py-2.5">
+                        Owner quote note: {cc.quoteNote}
                       </p>
                     )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {order.kitchenNotes && (
                 <p className="text-xs text-[#4A4A4A] bg-[#FFF7F8] border border-[#F4C4CF] rounded-lg px-3.5 py-2.5">

@@ -195,7 +195,7 @@ service cloud.firestore {
         isOptionalString(data, 'customerPhone', 32) &&
         data.orderType in ['catalog', 'custom_upload', 'custom_guided', 'mixed'] &&
         data.items is list && data.items.size() <= 25 && (data.items.size() == 0 || data.items[0] is map) &&
-        (!('customCake' in data) || (data.customCake is map && data.customCake.keys().size() <= 22)) &&
+        (!('customCake' in data) || (data.customCake is map && data.customCake.keys().size() <= 26)) &&
         data.fulfillmentType in ['delivery', 'pickup'] &&
         isOptionalString(data, 'deliveryAddress', 400) &&
         data.deliveryDate is string && data.deliveryDate.size() >= 8 && data.deliveryDate.size() <= 20 &&
@@ -446,7 +446,8 @@ service cloud.firestore {
             isOwner() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'assignedStaffId', 'assignedStaffName', 'prepDeadline',
-              'kitchenNotes', 'paymentStatus', 'reminderSentTwoDays', 'updatedAt'
+              'kitchenNotes', 'paymentStatus', 'reminderSentTwoDays',
+              'customCake', 'subtotal', 'total', 'updatedAt'
             ])
           ) ||
           (
@@ -558,6 +559,31 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['recipientCount', 'status', 'sentAt']);
 
       allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'customCakeOptions';
+      allow list: if false;
+
+      allow create, update: if settingId == 'customCakeOptions' &&
+        isOwner() &&
+        incoming().keys().hasAll([
+          'occasions', 'shapes', 'cakeTypes', 'flavours', 'sizes',
+          'frostings', 'fillings', 'colors', 'themes', 'decorations', 'updatedAt'
+        ]) &&
+        incoming().occasions is list && incoming().occasions.size() <= 30 &&
+        incoming().shapes is list && incoming().shapes.size() <= 20 &&
+        incoming().cakeTypes is list && incoming().cakeTypes.size() <= 10 &&
+        incoming().flavours is list && incoming().flavours.size() <= 60 &&
+        incoming().sizes is list && incoming().sizes.size() <= 20 &&
+        incoming().frostings is list && incoming().frostings.size() <= 20 &&
+        incoming().fillings is list && incoming().fillings.size() <= 20 &&
+        incoming().colors is list && incoming().colors.size() <= 30 &&
+        incoming().themes is list && incoming().themes.size() <= 30 &&
+        incoming().decorations is list && incoming().decorations.size() <= 30 &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
     }
   }
 }
