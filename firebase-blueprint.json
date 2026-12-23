@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Authentic Cake Plus product imported from cakeplus.in or created by the owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categories": { "type": "array" },
+        "flavour": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "price": { "type": "number" },
+        "minPrice": { "type": "number" },
+        "maxPrice": { "type": "number" },
+        "weight": { "type": "string", "maxLength": 120 },
+        "cakeTypes": { "type": "array" },
+        "weights": { "type": "array" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1400 },
+        "ingredients": { "type": "string", "maxLength": 500 },
+        "nutrition": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "imageId": { "type": "string", "maxLength": 128 },
+        "gallery": { "type": "array" },
+        "isAvailable": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "dietary": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "category",
+        "flavour",
+        "price",
+        "description",
+        "imageUrl",
+        "isAvailable",
+        "isFeatured",
+        "isPublished",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer, kitchen staff, or owner user account profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["customer", "kitchen", "owner"] },
+        "notifyNewProducts": { "type": "boolean" },
+        "notifyOrderUpdates": { "type": "boolean" },
+        "notifyReminders": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "role",
+        "notifyNewProducts",
+        "notifyOrderUpdates",
+        "notifyReminders",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Address": {
+      "title": "Address",
+      "description": "Saved delivery address for a customer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "street": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "postalCode": { "type": "string", "maxLength": 24 },
+        "instructions": { "type": "string", "maxLength": 250 },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "recipientName", "street", "city", "isDefault", "createdAt", "updatedAt"]
+    },
+    "KitchenStaff": {
+      "title": "KitchenStaff",
+      "description": "Cake Plus kitchen staff member record managed by the owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "specialty": { "type": "string", "maxLength": 100 },
+        "shift": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["active", "off_duty"] },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "specialty", "shift", "status", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer Cake Plus order including selected variations and optional custom cake specification.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 32 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 32 },
+        "orderType": { "type": "string", "enum": ["catalog", "custom_upload", "custom_guided", "mixed"] },
+        "items": { "type": "array" },
+        "customCake": { "type": "object" },
+        "fulfillmentType": { "type": "string", "enum": ["delivery", "pickup"] },
+        "deliveryAddress": { "type": "string", "maxLength": 400 },
+        "deliveryDate": { "type": "string", "maxLength": 20 },
+        "deliveryTime": { "type": "string", "maxLength": 20 },
+        "prepDeadline": { "type": "string", "maxLength": 20 },
+        "subtotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "total": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash_on_delivery", "pay_on_pickup", "card_confirmed"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Order Received",
+            "Confirmed",
+            "Preparation Started",
+            "In Progress",
+            "Preparation Completed",
+            "Ready for Pickup / Delivery",
+            "Out for Delivery",
+            "Completed",
+            "Rejected"
+          ]
+        },
+        "assignedStaffId": { "type": "string", "maxLength": 128 },
+        "assignedStaffName": { "type": "string", "maxLength": 100 },
+        "kitchenNotes": { "type": "string", "maxLength": 600 },
+        "reminderSentTwoDays": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber",
+        "customerId",
+        "customerName",
+        "customerEmail",
+        "orderType",
+        "items",
+        "fulfillmentType",
+        "deliveryDate",
+        "deliveryTime",
+        "prepDeadline",
+        "subtotal",
+        "deliveryFee",
+        "total",
+        "paymentMethod",
+        "paymentStatus",
+        "status",
+        "assignedStaffId",
+        "assignedStaffName",
+        "kitchenNotes",
+        "reminderSentTwoDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Compressed uploaded image stored separately from list documents.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["product", "custom_cake"] },
+        "dataUrl": { "type": "string", "maxLength": 450000 },
+        "fileName": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "dataUrl", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for new products, order updates, and 2-day delivery reminders.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["customer", "kitchen", "owner"] },
+        "type": {
+          "type": "string",
+          "enum": ["new_product", "order_status", "new_order", "deadline_reminder", "overdue_alert"]
+        },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 140 },
+        "productImage": { "type": "string", "maxLength": 500 },
+        "productPrice": { "type": "number" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 32 },
+        "isRead": { "type": "boolean" },
+        "dedupeKey": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "recipientRole", "type", "title", "message", "isRead", "dedupeKey", "createdAt"]
+    },
+    "ProductBroadcast": {
+      "title": "ProductBroadcast",
+      "description": "Tracks delivery status and history for new product notifications sent by the owner.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 140 },
+        "productImage": { "type": "string", "maxLength": 500 },
+        "productPrice": { "type": "number" },
+        "recipientCount": { "type": "number" },
+        "sentBy": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["sent", "partial"] },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "productPrice", "recipientCount", "sentBy", "status", "sentAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Cake Plus product catalog." },
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and notification preferences." },
+    "/users/{uid}/addresses/{addressId}": { "schema": { "$ref": "#/entities/Address" }, "description": "Customer saved addresses." },
+    "/kitchenStaff/{staffId}": { "schema": { "$ref": "#/entities/KitchenStaff" }, "description": "Kitchen staff roster." },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Orders and custom cake specifications." },
+    "/productImages/{imageId}": { "schema": { "$ref": "#/entities/ProductImage" }, "description": "Compressed uploaded images." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Deduplicated notifications." },
+    "/productBroadcasts/{productId}": { "schema": { "$ref": "#/entities/ProductBroadcast" }, "description": "New-product broadcast log." }
+  }
+}

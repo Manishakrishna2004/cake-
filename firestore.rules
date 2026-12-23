@@ -1,0 +1,563 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net — default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Core Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-:]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'krishnamani744@gmail.com';
+    }
+
+    function isOwner() {
+      return isBootstrappedOwner() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isKitchenRoleDoc() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'kitchen';
+    }
+
+    function isKitchenStaff() {
+      return isOwner() || isKitchenRoleDoc();
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalStringList(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxLen &&
+        (data[field].size() == 0 || data[field][0] is string)
+      );
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'flavour', 'price', 'description',
+          'imageUrl', 'isAvailable', 'isFeatured', 'isPublished',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'category', 'categories', 'flavour', 'price',
+          'minPrice', 'maxPrice', 'weight', 'cakeTypes', 'weights',
+          'description', 'ingredients', 'nutrition', 'imageUrl', 'imageId',
+          'gallery', 'isAvailable', 'isFeatured', 'isPublished',
+          'dietary', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        isOptionalStringList(data, 'categories', 10) &&
+        data.flavour is string && data.flavour.size() >= 1 && data.flavour.size() <= 120 &&
+        data.price is number && data.price > 0 && data.price <= 100000 &&
+        isOptionalNumber(data, 'minPrice', 0, 100000) &&
+        isOptionalNumber(data, 'maxPrice', 0, 100000) &&
+        isOptionalString(data, 'weight', 120) &&
+        isOptionalStringList(data, 'cakeTypes', 6) &&
+        isOptionalStringList(data, 'weights', 10) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1400 &&
+        isOptionalString(data, 'ingredients', 500) &&
+        isOptionalString(data, 'nutrition', 500) &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500 &&
+        isOptionalString(data, 'imageId', 128) &&
+        isOptionalStringList(data, 'gallery', 6) &&
+        data.isAvailable is bool &&
+        data.isFeatured is bool &&
+        data.isPublished is bool &&
+        isOptionalStringList(data, 'dietary', 8) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'role',
+          'notifyNewProducts', 'notifyOrderUpdates', 'notifyReminders',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'phone', 'role',
+          'notifyNewProducts', 'notifyOrderUpdates', 'notifyReminders',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'phone', 32) &&
+        data.role in ['customer', 'kitchen', 'owner'] &&
+        data.notifyNewProducts is bool &&
+        data.notifyOrderUpdates is bool &&
+        data.notifyReminders is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAddress(data) {
+      return data.keys().hasAll([
+          'ownerId', 'label', 'recipientName', 'street', 'city',
+          'isDefault', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'label', 'recipientName', 'phone', 'street',
+          'city', 'postalCode', 'instructions', 'isDefault',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+        isOptionalString(data, 'phone', 32) &&
+        data.street is string && data.street.size() >= 3 && data.street.size() <= 200 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+        isOptionalString(data, 'postalCode', 24) &&
+        isOptionalString(data, 'instructions', 250) &&
+        data.isDefault is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKitchenStaff(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'specialty', 'shift', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'email', 'phone', 'specialty', 'shift',
+          'status', 'linkedUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'phone', 32) &&
+        data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 100 &&
+        data.shift is string && data.shift.size() >= 2 && data.shift.size() <= 60 &&
+        data.status in ['active', 'off_duty'] &&
+        isOptionalString(data, 'linkedUid', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'customerId', 'customerName', 'customerEmail',
+          'orderType', 'items', 'fulfillmentType', 'deliveryDate',
+          'deliveryTime', 'prepDeadline', 'subtotal', 'deliveryFee',
+          'total', 'paymentMethod', 'paymentStatus', 'status',
+          'assignedStaffId', 'assignedStaffName', 'kitchenNotes',
+          'reminderSentTwoDays', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderNumber', 'customerId', 'customerName', 'customerEmail',
+          'customerPhone', 'orderType', 'items', 'customCake',
+          'fulfillmentType', 'deliveryAddress', 'deliveryDate',
+          'deliveryTime', 'prepDeadline', 'subtotal', 'deliveryFee',
+          'total', 'paymentMethod', 'paymentStatus', 'status',
+          'assignedStaffId', 'assignedStaffName', 'kitchenNotes',
+          'reminderSentTwoDays', 'createdAt', 'updatedAt'
+        ]) &&
+        data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 32 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        isOptionalString(data, 'customerPhone', 32) &&
+        data.orderType in ['catalog', 'custom_upload', 'custom_guided', 'mixed'] &&
+        data.items is list && data.items.size() <= 25 && (data.items.size() == 0 || data.items[0] is map) &&
+        (!('customCake' in data) || (data.customCake is map && data.customCake.keys().size() <= 22)) &&
+        data.fulfillmentType in ['delivery', 'pickup'] &&
+        isOptionalString(data, 'deliveryAddress', 400) &&
+        data.deliveryDate is string && data.deliveryDate.size() >= 8 && data.deliveryDate.size() <= 20 &&
+        data.deliveryTime is string && data.deliveryTime.size() >= 1 && data.deliveryTime.size() <= 20 &&
+        data.prepDeadline is string && data.prepDeadline.size() >= 8 && data.prepDeadline.size() <= 20 &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000 &&
+        data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 10000 &&
+        data.total is number && data.total >= 0 && data.total <= 510000 &&
+        data.paymentMethod in ['cash_on_delivery', 'pay_on_pickup', 'card_confirmed'] &&
+        data.paymentStatus in ['pending', 'paid', 'refunded'] &&
+        data.status in [
+          'Order Received',
+          'Confirmed',
+          'Preparation Started',
+          'In Progress',
+          'Preparation Completed',
+          'Ready for Pickup / Delivery',
+          'Out for Delivery',
+          'Completed',
+          'Rejected'
+        ] &&
+        data.assignedStaffId is string && data.assignedStaffId.size() <= 128 &&
+        data.assignedStaffName is string && data.assignedStaffName.size() <= 100 &&
+        data.kitchenNotes is string && data.kitchenNotes.size() <= 600 &&
+        data.reminderSentTwoDays is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductImage(data) {
+      return data.keys().hasAll(['ownerId', 'kind', 'dataUrl', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'kind', 'dataUrl', 'fileName', 'createdAt']) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.kind in ['product', 'custom_cake'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 450000 &&
+        isOptionalString(data, 'fileName', 140) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'recipientUid', 'recipientRole', 'type', 'title',
+          'message', 'isRead', 'dedupeKey', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recipientUid', 'recipientRole', 'type', 'title', 'message',
+          'productId', 'productName', 'productImage', 'productPrice',
+          'orderId', 'orderNumber', 'isRead', 'dedupeKey', 'createdAt'
+        ]) &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.recipientRole in ['customer', 'kitchen', 'owner'] &&
+        data.type in ['new_product', 'order_status', 'new_order', 'deadline_reminder', 'overdue_alert'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        isOptionalString(data, 'productId', 128) &&
+        isOptionalString(data, 'productName', 140) &&
+        isOptionalString(data, 'productImage', 500) &&
+        isOptionalNumber(data, 'productPrice', 0, 100000) &&
+        isOptionalString(data, 'orderId', 128) &&
+        isOptionalString(data, 'orderNumber', 32) &&
+        data.isRead is bool &&
+        data.dedupeKey is string && data.dedupeKey.size() >= 1 && data.dedupeKey.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBroadcast(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'productPrice',
+          'recipientCount', 'sentBy', 'status', 'sentAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'productName', 'productImage', 'productPrice',
+          'recipientCount', 'sentBy', 'status', 'sentAt'
+        ]) &&
+        data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140 &&
+        isOptionalString(data, 'productImage', 500) &&
+        data.productPrice is number && data.productPrice >= 0 && data.productPrice <= 100000 &&
+        data.recipientCount is number && data.recipientCount >= 0 && data.recipientCount <= 100000 &&
+        data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 128 &&
+        data.status in ['sent', 'partial'] &&
+        data.sentAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && (request.auth.uid == uid || isOwner());
+      allow create, update, delete: if isValidId(uid) && isBootstrappedOwner();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (resource.data.isPublished == true || isOwner());
+      allow list: if resource.data.isPublished == true || isOwner();
+
+      allow create: if isValidId(productId) &&
+        isOwner() &&
+        isValidProduct(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(productId) &&
+        isOwner() &&
+        isValidProduct(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'categories', 'flavour', 'price',
+          'minPrice', 'maxPrice', 'weight', 'cakeTypes', 'weights',
+          'description', 'ingredients', 'nutrition', 'imageUrl', 'imageId',
+          'gallery', 'isAvailable', 'isFeatured', 'isPublished',
+          'dietary', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+      allow list: if isVerifiedUser() && isOwner();
+
+      allow create: if isValidId(uid) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (request.auth.uid == uid && incoming().email == request.auth.token.email && incoming().role == 'customer') ||
+          (request.auth.uid == uid && isBootstrappedOwner() && incoming().role == 'owner') ||
+          isOwner()
+        );
+
+      allow update: if isValidId(uid) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'phone', 'role', 'notifyNewProducts',
+              'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'phone', 'notifyNewProducts',
+              'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uid) && isOwner();
+
+      match /addresses/{addressId} {
+        allow get: if isValidId(uid) && isValidId(addressId) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+        allow list: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+
+        allow create: if isValidId(uid) && isValidId(addressId) &&
+          isVerifiedUser() &&
+          (request.auth.uid == uid || isOwner()) &&
+          isValidAddress(incoming()) &&
+          incoming().ownerId == uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(uid) && isValidId(addressId) &&
+          isVerifiedUser() &&
+          (request.auth.uid == uid || isOwner()) &&
+          isValidAddress(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'recipientName', 'phone', 'street',
+            'city', 'postalCode', 'instructions', 'isDefault', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(uid) && isValidId(addressId) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+      }
+    }
+
+    match /kitchenStaff/{staffId} {
+      allow get: if isValidId(staffId) && isVerifiedUser() && (isOwner() || isKitchenStaff());
+      allow list: if isVerifiedUser() && (isOwner() || isKitchenStaff());
+
+      allow create: if isValidId(staffId) &&
+        isOwner() &&
+        isValidKitchenStaff(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(staffId) &&
+        isOwner() &&
+        isValidKitchenStaff(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'email', 'phone', 'specialty', 'shift',
+          'status', 'linkedUid', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(staffId) && isOwner();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerifiedUser() && (
+        isOwner() ||
+        isKitchenStaff() ||
+        existing().customerId == request.auth.uid
+      );
+
+      allow list: if isVerifiedUser() && (
+        isOwner() ||
+        isKitchenStaff() ||
+        resource.data.customerId == request.auth.uid
+      );
+
+      allow create: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidOrder(incoming()) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status == 'Order Received' &&
+        incoming().assignedStaffId == '' &&
+        incoming().reminderSentTwoDays == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidOrder(incoming()) &&
+        incoming().customerId == existing().customerId &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedStaffId', 'assignedStaffName', 'prepDeadline',
+              'kitchenNotes', 'paymentStatus', 'reminderSentTwoDays', 'updatedAt'
+            ])
+          ) ||
+          (
+            isKitchenStaff() &&
+            !(existing().status in ['Completed', 'Rejected']) &&
+            incoming().status in [
+              'Order Received',
+              'Confirmed',
+              'Preparation Started',
+              'In Progress',
+              'Preparation Completed',
+              'Ready for Pickup / Delivery'
+            ] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'kitchenNotes', 'reminderSentTwoDays', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(orderId) && isOwner();
+    }
+
+    match /productImages/{imageId} {
+      allow get: if isValidId(imageId) && (
+        resource.data.kind == 'product' ||
+        (isVerifiedUser() && (isOwner() || isKitchenStaff() || resource.data.ownerId == request.auth.uid))
+      );
+      allow list: if false;
+
+      allow create: if isValidId(imageId) &&
+        isVerifiedUser() &&
+        isValidProductImage(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (incoming().kind == 'custom_cake' || isOwner());
+
+      allow delete: if isValidId(imageId) && isVerifiedUser() && (
+        isOwner() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerifiedUser() && (
+        existing().recipientUid == request.auth.uid ||
+        (isOwner() && existing().recipientRole == 'owner') ||
+        (isKitchenStaff() && existing().recipientRole == 'kitchen')
+      );
+
+      allow list: if isVerifiedUser() && (
+        resource.data.recipientUid == request.auth.uid ||
+        (isOwner() && resource.data.recipientRole == 'owner') ||
+        (isKitchenStaff() && resource.data.recipientRole == 'kitchen')
+      );
+
+      allow create: if isValidId(notificationId) &&
+        isVerifiedUser() &&
+        isValidNotification(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          isOwner() ||
+          (
+            isKitchenStaff() &&
+            incoming().type in ['order_status', 'deadline_reminder', 'overdue_alert']
+          ) ||
+          (
+            incoming().type == 'new_order' &&
+            incoming().recipientRole == 'owner' &&
+            incoming().recipientUid == 'owner_inbox' &&
+            'orderId' in incoming() &&
+            exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+            get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerId == request.auth.uid
+          )
+        );
+
+      allow update: if isValidId(notificationId) &&
+        isVerifiedUser() &&
+        isValidNotification(incoming()) &&
+        incoming().dedupeKey == existing().dedupeKey &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
+        (
+          existing().recipientUid == request.auth.uid ||
+          (isOwner() && existing().recipientRole == 'owner') ||
+          (isKitchenStaff() && existing().recipientRole == 'kitchen')
+        );
+
+      allow delete: if isValidId(notificationId) && isVerifiedUser() && (
+        isOwner() || existing().recipientUid == request.auth.uid
+      );
+    }
+
+    match /productBroadcasts/{productId} {
+      allow get: if isValidId(productId) && isOwner();
+      allow list: if isOwner();
+
+      allow create: if isValidId(productId) &&
+        isOwner() &&
+        isValidBroadcast(incoming()) &&
+        incoming().productId == productId &&
+        incoming().sentBy == request.auth.uid &&
+        incoming().sentAt == request.time;
+
+      allow update: if isValidId(productId) &&
+        isOwner() &&
+        isValidBroadcast(incoming()) &&
+        incoming().productId == existing().productId &&
+        incoming().sentBy == existing().sentBy &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['recipientCount', 'status', 'sentAt']);
+
+      allow delete: if isValidId(productId) && isOwner();
+    }
+  }
+}

@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Rowdies", system-ui, sans-serif;
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-cp-primary: #e34f4d;
+  --color-cp-secondary: #fd85b2;
+  --color-cp-tertiary: #eac76f;
+  --color-cp-quaternary: #a8a3d8;
+  --color-cp-blush: #ffdbe2;
+  --color-cp-cream: #fff7f8;
+  --color-cp-ink: #303030;
+  --color-cp-muted: #4a4a4a;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #ffdbe2;
+    color: #303030;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 400;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes cp-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.cp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: cp-marquee 26s linear infinite;
+}
+
+.cp-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+.cp-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.cp-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

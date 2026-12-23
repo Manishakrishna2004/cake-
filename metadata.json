@@ -1,0 +1,6 @@
+{
+  "name": "Cake Plus",
+  "description": "Cake Plus (cakeplus.in) Tiruppur bakery storefront, custom cake studio, live order tracking, owner administration, kitchen preparation board, and automated product and delivery notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

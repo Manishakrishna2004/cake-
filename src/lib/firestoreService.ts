@@ -1,0 +1,687 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  db,
+  handleFirestoreError,
+  KITCHEN_INBOX_UID,
+  OperationType,
+  OWNER_EMAIL,
+  OWNER_INBOX_UID,
+} from './firebase';
+import { CAKEPLUS_CATALOG_PRODUCTS } from './seedData';
+import { daysUntilDate, formatCurrency } from './dateUtils';
+import type {
+  Address,
+  BakeryNotification,
+  KitchenStaff,
+  NotificationType,
+  Order,
+  OrderStatus,
+  Product,
+  ProductBroadcast,
+  UserProfile,
+  UserRole,
+} from '../types/bakery';
+
+function makeSafeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 9);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+export async function ensureUserProfile(
+  uid: string,
+  email: string,
+  displayName: string
+): Promise<UserProfile> {
+  const ref = doc(db, 'users', uid);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return snap.data() as UserProfile;
+    }
+    const isOwnerAccount = email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+    const profilePayload = {
+      uid,
+      name: (displayName || email.split('@')[0] || 'Cake Plus Guest').slice(0, 100),
+      email: email.slice(0, 160),
+      phone: '',
+      role: (isOwnerAccount ? 'owner' : 'customer') as UserRole,
+      notifyNewProducts: true,
+      notifyOrderUpdates: true,
+      notifyReminders: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, profilePayload);
+    const created = await getDoc(ref);
+    return created.data() as UserProfile;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+  }
+}
+
+export async function updateUserProfile(
+  uid: string,
+  patch: Partial<
+    Pick<
+      UserProfile,
+      'name' | 'phone' | 'notifyNewProducts' | 'notifyOrderUpdates' | 'notifyReminders' | 'role'
+    >
+  >
+): Promise<void> {
+  const ref = doc(db, 'users', uid);
+  try {
+    const safePatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.name !== undefined) safePatch.name = patch.name.trim().slice(0, 100);
+    if (patch.phone !== undefined) safePatch.phone = patch.phone.trim().slice(0, 32);
+    if (patch.notifyNewProducts !== undefined) safePatch.notifyNewProducts = patch.notifyNewProducts;
+    if (patch.notifyOrderUpdates !== undefined) safePatch.notifyOrderUpdates = patch.notifyOrderUpdates;
+    if (patch.notifyReminders !== undefined) safePatch.notifyReminders = patch.notifyReminders;
+    if (patch.role !== undefined) safePatch.role = patch.role;
+    await updateDoc(ref, safePatch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function saveAddress(
+  uid: string,
+  address: Omit<Address, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+  existingId?: string
+): Promise<string> {
+  const id = existingId ?? makeSafeId('addr');
+  const ref = doc(db, 'users', uid, 'addresses', id);
+  try {
+    if (existingId) {
+      await updateDoc(ref, {
+        label: address.label.trim().slice(0, 40),
+        recipientName: address.recipientName.trim().slice(0, 100),
+        phone: (address.phone ?? '').trim().slice(0, 32),
+        street: address.street.trim().slice(0, 200),
+        city: address.city.trim().slice(0, 80),
+        postalCode: (address.postalCode ?? '').trim().slice(0, 24),
+        instructions: (address.instructions ?? '').trim().slice(0, 250),
+        isDefault: address.isDefault,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        label: address.label.trim().slice(0, 40),
+        recipientName: address.recipientName.trim().slice(0, 100),
+        phone: (address.phone ?? '').trim().slice(0, 32),
+        street: address.street.trim().slice(0, 200),
+        city: address.city.trim().slice(0, 80),
+        postalCode: (address.postalCode ?? '').trim().slice(0, 24),
+        instructions: (address.instructions ?? '').trim().slice(0, 250),
+        isDefault: address.isDefault,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/addresses/${id}`);
+  }
+}
+
+export async function deleteAddress(uid: string, addressId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'addresses', addressId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${uid}/addresses/${addressId}`);
+  }
+}
+
+export async function uploadCompressedImage(
+  ownerId: string,
+  kind: 'product' | 'custom_cake',
+  dataUrl: string,
+  fileName: string
+): Promise<string> {
+  const imageId = makeSafeId(kind === 'product' ? 'pimg' : 'cimg');
+  try {
+    await setDoc(doc(db, 'productImages', imageId), {
+      ownerId,
+      kind,
+      dataUrl,
+      fileName: fileName.slice(0, 140),
+      createdAt: serverTimestamp(),
+    });
+    return imageId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `productImages/${imageId}`);
+  }
+}
+
+export async function fetchImageById(imageId: string): Promise<string | null> {
+  if (!imageId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'productImages', imageId));
+    if (!snap.exists()) return null;
+    return (snap.data().dataUrl as string) || null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `productImages/${imageId}`);
+  }
+}
+
+/**
+ * Imports the real 135-product catalog scraped directly from https://cakeplus.in/
+ * into Firestore in safe batches so the owner can edit, update, or delete any item.
+ */
+export async function importCakePlusCatalogToFirestore(ownerUid: string): Promise<number> {
+  let count = 0;
+  try {
+    const chunkSize = 40;
+    for (let i = 0; i < CAKEPLUS_CATALOG_PRODUCTS.length; i += chunkSize) {
+      const chunk = CAKEPLUS_CATALOG_PRODUCTS.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const ref = doc(db, 'products', item.id);
+        batch.set(ref, {
+          name: item.name.slice(0, 140),
+          category: item.category.slice(0, 80),
+          categories: (item.categories ?? [item.category]).slice(0, 10),
+          flavour: item.flavour.slice(0, 120),
+          price: Number(item.price),
+          minPrice: Number(item.minPrice ?? item.price),
+          maxPrice: Number(item.maxPrice ?? item.price),
+          weight: (item.weight ?? '').slice(0, 120),
+          cakeTypes: (item.cakeTypes ?? []).slice(0, 6),
+          weights: (item.weights ?? []).slice(0, 10),
+          description: (item.description || item.name).slice(0, 1400),
+          nutrition: (item.nutrition ?? '').slice(0, 500),
+          imageUrl: item.imageUrl.slice(0, 500),
+          gallery: (item.gallery ?? []).slice(0, 6),
+          isAvailable: item.isAvailable,
+          isFeatured: item.isFeatured,
+          isPublished: item.isPublished,
+          createdBy: ownerUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        count += 1;
+      }
+      await batch.commit();
+    }
+    return count;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'products/import_cakeplus');
+  }
+}
+
+export async function saveProductAndNotify(
+  ownerUid: string,
+  payload: Omit<Product, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+  existingId?: string,
+  wasPreviouslyPublished = false
+): Promise<{ productId: string; notifiedCount: number }> {
+  const productId = existingId ?? makeSafeId('cp_prod');
+  const ref = doc(db, 'products', productId);
+
+  try {
+    const cleanedDietary = (payload.dietary ?? []).slice(0, 8).filter(Boolean);
+    const cleanedCakeTypes = (payload.cakeTypes ?? []).slice(0, 6).filter(Boolean);
+    const cleanedWeights = (payload.weights ?? []).slice(0, 10).filter(Boolean);
+    const cleanedCats = (payload.categories ?? [payload.category]).slice(0, 10).filter(Boolean);
+
+    const fields: Record<string, unknown> = {
+      name: payload.name.trim().slice(0, 140),
+      category: payload.category.trim().slice(0, 80),
+      categories: cleanedCats,
+      flavour: payload.flavour.trim().slice(0, 120),
+      price: Number(payload.price),
+      minPrice: Number(payload.minPrice ?? payload.price),
+      maxPrice: Number(payload.maxPrice ?? payload.price),
+      weight: (payload.weight ?? '').trim().slice(0, 120),
+      cakeTypes: cleanedCakeTypes,
+      weights: cleanedWeights,
+      description: payload.description.trim().slice(0, 1400),
+      ingredients: (payload.ingredients ?? '').trim().slice(0, 500),
+      nutrition: (payload.nutrition ?? '').trim().slice(0, 500),
+      imageUrl: payload.imageUrl.trim().slice(0, 500),
+      imageId: (payload.imageId ?? '').slice(0, 128),
+      gallery: (payload.gallery ?? []).slice(0, 6),
+      isAvailable: payload.isAvailable,
+      isFeatured: payload.isFeatured,
+      isPublished: payload.isPublished,
+      dietary: cleanedDietary,
+      updatedAt: serverTimestamp(),
+    };
+
+    if (existingId) {
+      await updateDoc(ref, fields);
+    } else {
+      await setDoc(ref, {
+        ...fields,
+        createdBy: ownerUid,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    let notifiedCount = 0;
+    const shouldBroadcast = payload.isPublished && (!existingId || !wasPreviouslyPublished);
+    if (shouldBroadcast) {
+      notifiedCount = await broadcastNewProductNotification(
+        ownerUid,
+        productId,
+        payload.name.trim(),
+        payload.imageUrl.trim(),
+        Number(payload.price)
+      );
+    }
+    return { productId, notifiedCount };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `products/${productId}`);
+  }
+}
+
+export async function broadcastNewProductNotification(
+  ownerUid: string,
+  productId: string,
+  productName: string,
+  productImage: string,
+  productPrice: number
+): Promise<number> {
+  const broadcastRef = doc(db, 'productBroadcasts', productId);
+  try {
+    const existingBroadcast = await getDoc(broadcastRef);
+    if (existingBroadcast.exists()) {
+      return existingBroadcast.data().recipientCount ?? 0;
+    }
+
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const targets = usersSnap.docs
+      .map((d) => d.data() as UserProfile)
+      .filter((u) => u.notifyNewProducts !== false);
+
+    let sent = 0;
+    for (let i = 0; i < targets.length; i += 400) {
+      const chunk = targets.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const user of chunk) {
+        const dedupeKey = `new_product_${productId}_${user.uid}`;
+        const notifRef = doc(db, 'notifications', dedupeKey);
+        batch.set(notifRef, {
+          recipientUid: user.uid,
+          recipientRole: user.role === 'owner' ? 'owner' : user.role === 'kitchen' ? 'kitchen' : 'customer',
+          type: 'new_product' as NotificationType,
+          title: `New at Cake+: ${productName}`.slice(0, 160),
+          message: `Just added to Cake Plus for ${formatCurrency(productPrice)}. Tap to view details and order.`.slice(0, 500),
+          productId,
+          productName: productName.slice(0, 140),
+          productImage: productImage.slice(0, 500),
+          productPrice: Number(productPrice),
+          isRead: false,
+          dedupeKey,
+          createdAt: serverTimestamp(),
+        });
+        sent += 1;
+      }
+      await batch.commit();
+    }
+
+    await setDoc(broadcastRef, {
+      productId,
+      productName: productName.slice(0, 140),
+      productImage: productImage.slice(0, 500),
+      productPrice: Number(productPrice),
+      recipientCount: sent,
+      sentBy: ownerUid,
+      status: 'sent',
+      sentAt: serverTimestamp(),
+    });
+    return sent;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `productBroadcasts/${productId}`);
+  }
+}
+
+export async function deleteProduct(productId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'products', productId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `products/${productId}`);
+  }
+}
+
+export async function saveKitchenStaffMember(
+  payload: Omit<KitchenStaff, 'id' | 'createdAt' | 'updatedAt'>,
+  existingId?: string
+): Promise<string> {
+  const id = existingId ?? makeSafeId('staff');
+  const ref = doc(db, 'kitchenStaff', id);
+  try {
+    if (existingId) {
+      await updateDoc(ref, {
+        name: payload.name.trim().slice(0, 100),
+        email: payload.email.trim().slice(0, 160),
+        phone: (payload.phone ?? '').trim().slice(0, 32),
+        specialty: payload.specialty.trim().slice(0, 100),
+        shift: payload.shift.trim().slice(0, 60),
+        status: payload.status,
+        linkedUid: (payload.linkedUid ?? '').trim().slice(0, 128),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        name: payload.name.trim().slice(0, 100),
+        email: payload.email.trim().slice(0, 160),
+        phone: (payload.phone ?? '').trim().slice(0, 32),
+        specialty: payload.specialty.trim().slice(0, 100),
+        shift: payload.shift.trim().slice(0, 60),
+        status: payload.status,
+        linkedUid: (payload.linkedUid ?? '').trim().slice(0, 128),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `kitchenStaff/${id}`);
+  }
+}
+
+export async function deleteKitchenStaffMember(staffId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'kitchenStaff', staffId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `kitchenStaff/${staffId}`);
+  }
+}
+
+export async function createOrder(
+  payload: Omit<
+    Order,
+    | 'id'
+    | 'orderNumber'
+    | 'status'
+    | 'assignedStaffId'
+    | 'assignedStaffName'
+    | 'kitchenNotes'
+    | 'reminderSentTwoDays'
+    | 'createdAt'
+    | 'updatedAt'
+  >
+): Promise<{ orderId: string; orderNumber: string }> {
+  const orderId = makeSafeId('ord');
+  const suffix = Math.floor(1000 + Math.random() * 9000);
+  const orderNumber = `CP-${suffix}`;
+
+  try {
+    const orderDoc: Record<string, unknown> = {
+      orderNumber,
+      customerId: payload.customerId,
+      customerName: payload.customerName.trim().slice(0, 100),
+      customerEmail: payload.customerEmail.trim().slice(0, 160),
+      customerPhone: (payload.customerPhone ?? '').trim().slice(0, 32),
+      orderType: payload.orderType,
+      items: payload.items.slice(0, 25),
+      fulfillmentType: payload.fulfillmentType,
+      deliveryAddress: (payload.deliveryAddress ?? '').trim().slice(0, 400),
+      deliveryDate: payload.deliveryDate,
+      deliveryTime: payload.deliveryTime,
+      prepDeadline: payload.prepDeadline || payload.deliveryDate,
+      subtotal: Number(payload.subtotal),
+      deliveryFee: Number(payload.deliveryFee),
+      total: Number(payload.total),
+      paymentMethod: payload.paymentMethod,
+      paymentStatus: payload.paymentStatus,
+      status: 'Order Received',
+      assignedStaffId: '',
+      assignedStaffName: '',
+      kitchenNotes: '',
+      reminderSentTwoDays: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (payload.customCake) {
+      orderDoc.customCake = payload.customCake;
+    }
+
+    await setDoc(doc(db, 'orders', orderId), orderDoc);
+
+    const dedupeKey = `new_order_${orderId}_${OWNER_INBOX_UID}`;
+    await setDoc(doc(db, 'notifications', dedupeKey), {
+      recipientUid: OWNER_INBOX_UID,
+      recipientRole: 'owner',
+      type: 'new_order',
+      title: `New Order ${orderNumber}`.slice(0, 160),
+      message: `${payload.customerName} placed a ${payload.orderType.replace('_', ' ')} order due ${payload.deliveryDate} (${formatCurrency(payload.total)}).`.slice(0, 500),
+      orderId,
+      orderNumber,
+      isRead: false,
+      dedupeKey,
+      createdAt: serverTimestamp(),
+    });
+
+    return { orderId, orderNumber };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
+  }
+}
+
+export async function updateOrderByOwner(
+  order: Order,
+  patch: {
+    status?: OrderStatus;
+    assignedStaffId?: string;
+    assignedStaffName?: string;
+    prepDeadline?: string;
+    kitchenNotes?: string;
+    paymentStatus?: Order['paymentStatus'];
+  }
+): Promise<void> {
+  const ref = doc(db, 'orders', order.id);
+  try {
+    const updateData: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.status !== undefined) updateData.status = patch.status;
+    if (patch.assignedStaffId !== undefined) updateData.assignedStaffId = patch.assignedStaffId;
+    if (patch.assignedStaffName !== undefined)
+      updateData.assignedStaffName = patch.assignedStaffName.slice(0, 100);
+    if (patch.prepDeadline !== undefined) updateData.prepDeadline = patch.prepDeadline;
+    if (patch.kitchenNotes !== undefined) updateData.kitchenNotes = patch.kitchenNotes.slice(0, 600);
+    if (patch.paymentStatus !== undefined) updateData.paymentStatus = patch.paymentStatus;
+
+    await updateDoc(ref, updateData);
+
+    if (patch.status && patch.status !== order.status) {
+      const slug = patch.status.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+      const dedupeKey = `order_status_${order.id}_${slug}`;
+      await setDoc(doc(db, 'notifications', dedupeKey), {
+        recipientUid: order.customerId,
+        recipientRole: 'customer',
+        type: 'order_status',
+        title: `Order ${order.orderNumber}: ${patch.status}`.slice(0, 160),
+        message: `Your Cake Plus order status is now ${patch.status}. Scheduled ${order.fulfillmentType} date: ${order.deliveryDate}.`.slice(0, 500),
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        isRead: false,
+        dedupeKey,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (
+      (patch.assignedStaffId && patch.assignedStaffId !== order.assignedStaffId) ||
+      (patch.status === 'Confirmed' && order.status !== 'Confirmed')
+    ) {
+      const staffName = patch.assignedStaffName || order.assignedStaffName || 'Kitchen Team';
+      const dedupeKey = `kitchen_assign_${order.id}_${patch.assignedStaffId || 'confirmed'}`;
+      await setDoc(doc(db, 'notifications', dedupeKey), {
+        recipientUid: KITCHEN_INBOX_UID,
+        recipientRole: 'kitchen',
+        type: 'order_status',
+        title: `Assigned: ${order.orderNumber} (${staffName})`.slice(0, 160),
+        message: `Preparation required by ${patch.prepDeadline || order.prepDeadline} for ${order.customerName}.`.slice(0, 500),
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        isRead: false,
+        dedupeKey,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+  }
+}
+
+export async function updateOrderByKitchen(
+  order: Order,
+  status: OrderStatus,
+  kitchenNotes: string
+): Promise<void> {
+  const ref = doc(db, 'orders', order.id);
+  try {
+    await updateDoc(ref, {
+      status,
+      kitchenNotes: kitchenNotes.slice(0, 600),
+      updatedAt: serverTimestamp(),
+    });
+
+    const slug = status.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+    const customerKey = `order_status_${order.id}_${slug}`;
+    await setDoc(doc(db, 'notifications', customerKey), {
+      recipientUid: order.customerId,
+      recipientRole: 'customer',
+      type: 'order_status',
+      title: `Order ${order.orderNumber}: ${status}`.slice(0, 160),
+      message: `Cake Plus kitchen update — your order is now "${status}". Scheduled for ${order.deliveryDate}.`.slice(0, 500),
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      isRead: false,
+      dedupeKey: customerKey,
+      createdAt: serverTimestamp(),
+    });
+
+    const ownerKey = `owner_update_${order.id}_${slug}`;
+    await setDoc(doc(db, 'notifications', ownerKey), {
+      recipientUid: OWNER_INBOX_UID,
+      recipientRole: 'owner',
+      type: 'order_status',
+      title: `Kitchen updated ${order.orderNumber}: ${status}`.slice(0, 160),
+      message: `${order.assignedStaffName || 'Kitchen'} moved ${order.customerName}'s order to ${status}.`.slice(0, 500),
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      isRead: false,
+      dedupeKey: ownerKey,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+  }
+}
+
+export async function syncTwoDayDeliveryReminders(orders: Order[]): Promise<number> {
+  let triggered = 0;
+  try {
+    for (const order of orders) {
+      if (order.status === 'Completed' || order.status === 'Rejected') continue;
+      const days = daysUntilDate(order.deliveryDate);
+      if (days <= 2 && !order.reminderSentTwoDays) {
+        const isOverdue = days < 0;
+        const type: NotificationType = isOverdue ? 'overdue_alert' : 'deadline_reminder';
+        const titlePrefix = isOverdue
+          ? `Overdue: ${order.orderNumber}`
+          : days === 0
+            ? `Due Today: ${order.orderNumber}`
+            : `2-Day Reminder: ${order.orderNumber}`;
+        const desc = isOverdue
+          ? `${order.customerName}'s order passed its delivery date (${order.deliveryDate}). Current status: ${order.status}.`
+          : `${order.customerName}'s order is due in ${days === 0 ? 'less than 24 hours' : `${days} day${days === 1 ? '' : 's'}`} (${order.deliveryDate}). Assigned: ${order.assignedStaffName || 'Unassigned'}.`;
+
+        const ownerKey = `reminder_2d_${order.id}_${OWNER_INBOX_UID}`;
+        const kitchenKey = `reminder_2d_${order.id}_${KITCHEN_INBOX_UID}`;
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'notifications', ownerKey), {
+          recipientUid: OWNER_INBOX_UID,
+          recipientRole: 'owner',
+          type,
+          title: titlePrefix.slice(0, 160),
+          message: desc.slice(0, 500),
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          isRead: false,
+          dedupeKey: ownerKey,
+          createdAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'notifications', kitchenKey), {
+          recipientUid: KITCHEN_INBOX_UID,
+          recipientRole: 'kitchen',
+          type,
+          title: titlePrefix.slice(0, 160),
+          message: desc.slice(0, 500),
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          isRead: false,
+          dedupeKey: kitchenKey,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'orders', order.id), {
+          reminderSentTwoDays: true,
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+        triggered += 1;
+      }
+    }
+    return triggered;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'notifications/reminders');
+  }
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'notifications', notificationId), { isRead: true });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `notifications/${notificationId}`);
+  }
+}
+
+export async function markAllNotificationsRead(notifications: BakeryNotification[]): Promise<void> {
+  const unread = notifications.filter((n) => !n.isRead);
+  if (unread.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    for (const n of unread.slice(0, 400)) {
+      batch.update(doc(db, 'notifications', n.id), { isRead: true });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'notifications/markAllRead');
+  }
+}
+
+export async function fetchBroadcastHistory(): Promise<ProductBroadcast[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'productBroadcasts'), orderBy('sentAt', 'desc'), limit(50))
+    );
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProductBroadcast, 'id'>) }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'productBroadcasts');
+  }
+}
+
+export async function fetchAllUsers(): Promise<UserProfile[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'users'), limit(200)));
+    return snap.docs.map((d) => d.data() as UserProfile);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+}
