@@ -369,7 +369,7 @@ export function CartView({
                   </div>
                   <button
                     onClick={() => onRemoveItem(item.cartKey)}
-                    className="text-xs text-[#4A4A4A] hover:text-[#E34F4D] inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs text-[#4A4A4A] hover:text-[#E34F4D] inline-flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove
@@ -409,7 +409,7 @@ export function CartView({
             <button
               type="button"
               onClick={() => setFulfillmentType('delivery')}
-              className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`py-2 text-xs font-semibold rounded-lg cursor-pointer ${
                 fulfillmentType === 'delivery'
                   ? 'bg-[#E34F4D] text-white'
                   : 'text-[#4A4A4A]'
@@ -420,7 +420,7 @@ export function CartView({
             <button
               type="button"
               onClick={() => setFulfillmentType('pickup')}
-              className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`py-2 text-xs font-semibold rounded-lg cursor-pointer ${
                 fulfillmentType === 'pickup'
                   ? 'bg-[#E34F4D] text-white'
                   : 'text-[#4A4A4A]'
@@ -498,7 +498,7 @@ export function CartView({
             <button
               type="button"
               onClick={() => setPaymentChoice('offline')}
-              className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+              className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 cursor-pointer ${
                 paymentChoice === 'offline'
                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -516,7 +516,7 @@ export function CartView({
             <button
               type="button"
               onClick={() => setPaymentChoice('online_razorpay_test')}
-              className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+              className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 cursor-pointer ${
                 paymentChoice === 'online_razorpay_test'
                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -568,7 +568,7 @@ export function CartView({
           <button
             type="submit"
             disabled={submitting || (paymentChoice === 'online_razorpay_test' && razorpayReady === false)}
-            className="w-full py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-colors cursor-pointer disabled:opacity-60"
+            className="w-full py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] cursor-pointer disabled:opacity-60 transition-colors"
           >
             {userProfile
               ? submitting

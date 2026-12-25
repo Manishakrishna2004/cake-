@@ -128,7 +128,7 @@ export function OwnerProductionPanel({
           <button
             type="button"
             onClick={() => setShowAudit((p) => !p)}
-            className="px-3.5 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] rounded-xl inline-flex items-center gap-1.5 hover:border-[#E34F4D] cursor-pointer"
+            className="px-3.5 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] rounded-xl inline-flex items-center gap-1.5 hover:border-[#E34F4D] cursor-pointer transition-colors"
           >
             <History className="w-3.5 h-3.5 text-[#E34F4D]" />
             {showAudit ? 'Hide Audit Trail' : `Audit Trail (${auditLogs.length})`}
@@ -145,7 +145,7 @@ export function OwnerProductionPanel({
               key={t.id}
               type="button"
               onClick={() => setSection(t.id)}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-xl whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`px-3.5 py-2 text-xs font-semibold rounded-xl whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
                 section === t.id
                   ? 'bg-[#E34F4D] text-white'
                   : 'bg-white border border-[#F4C4CF] text-[#4A4A4A] hover:border-[#E34F4D]'
@@ -338,7 +338,7 @@ export function OwnerProductionPanel({
                   <button
                     type="button"
                     onClick={() => onManageOrder(order)}
-                    className="px-4 py-1.5 rounded-xl bg-[#303030] text-white text-xs font-semibold hover:bg-[#E34F4D] transition-colors cursor-pointer"
+                    className="px-4 py-1.5 rounded-xl bg-[#303030] text-white text-xs font-semibold hover:bg-[#E34F4D] cursor-pointer transition-colors"
                   >
                     Manage Allocation &amp; Team
                   </button>

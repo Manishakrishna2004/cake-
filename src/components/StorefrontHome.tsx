@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -32,13 +32,6 @@ export function StorefrontHome({
 }: StorefrontHomeProps) {
   const [slideIdx, setSlideIdx] = useState(0);
   const slides = CAKEPLUS_BRAND.heroSlides;
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % slides.length);
-    }, 5500);
-    return () => window.clearInterval(id);
-  }, [slides.length]);
 
   const signatureCakes = products
     .filter(
@@ -77,14 +70,14 @@ export function StorefrontHome({
           <button
             onClick={() => setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
             aria-label="Previous slide"
-            className="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md transition-colors cursor-pointer"
+            className="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md cursor-pointer transition-colors"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <button
             onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
             aria-label="Next slide"
-            className="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md transition-colors cursor-pointer"
+            className="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md cursor-pointer transition-colors"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
@@ -129,7 +122,7 @@ export function StorefrontHome({
             <button
               key={item.name}
               onClick={() => onNavigate('cakes', item.name)}
-              className="group bg-white rounded-2xl p-3 border border-[#F4C4CF] hover:border-[#E34F4D] transition-colors text-center cursor-pointer shadow-xs"
+              className="group bg-white rounded-2xl p-3 border border-[#F4C4CF] hover:border-[#E34F4D] text-center cursor-pointer shadow-xs transition-colors"
             >
               <div className="aspect-square rounded-xl overflow-hidden bg-[#FFF7F8] mb-3">
                 <SafeImage
@@ -168,14 +161,14 @@ export function StorefrontHome({
             <div className="flex flex-wrap gap-3 pt-3">
               <button
                 onClick={() => onNavigate('cakes', 'All Cakes')}
-                className="px-6 py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-colors inline-flex items-center gap-2 cursor-pointer"
+                className="px-6 py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
                 Explore Our Cakes
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 onClick={() => onNavigate('custom-cake')}
-                className="px-6 py-3 bg-[#FFF7F8] text-[#303030] border border-[#F4C4CF] text-sm font-semibold rounded-xl hover:border-[#E34F4D] transition-colors cursor-pointer"
+                className="px-6 py-3 bg-[#FFF7F8] text-[#303030] border border-[#F4C4CF] text-sm font-semibold rounded-xl hover:border-[#E34F4D] cursor-pointer transition-colors"
               >
                 Customize Your Cake
               </button>
@@ -226,7 +219,7 @@ export function StorefrontHome({
             <article
               key={product.id}
               onClick={() => onSelectProduct(product)}
-              className="group bg-white rounded-2xl border border-[#F4C4CF] overflow-hidden flex flex-col cursor-pointer hover:border-[#E34F4D] transition-colors shadow-xs"
+              className="group bg-white rounded-2xl border border-[#F4C4CF] overflow-hidden flex flex-col cursor-pointer hover:border-[#E34F4D] shadow-xs transition-colors"
             >
               <div className="aspect-square bg-[#FFF7F8] overflow-hidden">
                 <SafeImage
@@ -297,15 +290,16 @@ export function StorefrontHome({
         </div>
       </section>
 
-      {/* 6. Authentic Delivery Marquee Strip */}
-      <section className="w-full overflow-hidden bg-[#E34F4D] py-3.5 text-white">
-        <div className="cp-marquee-track items-center gap-10">
+      {/* 6. Scrolling Delivery Banner */}
+      <section className="w-full bg-[#E34F4D] py-3.5 text-white overflow-hidden">
+        <div className="cp-marquee-track items-center">
           {Array.from({ length: 12 }).map((_, i) => (
             <span
               key={i}
-              className="inline-flex items-center gap-3 font-display text-lg sm:text-xl whitespace-nowrap"
+              aria-hidden={i >= 6 ? true : undefined}
+              className="inline-flex items-center gap-2.5 px-6 font-display text-lg sm:text-xl whitespace-nowrap shrink-0"
             >
-              <Truck className="w-5 h-5 text-[#EAC76F]" />
+              <Truck className="w-5 h-5 text-[#EAC76F] shrink-0" />
               Get it Delivered over Tirupur
               <span className="text-[#EAC76F]">✦</span>
             </span>
@@ -354,7 +348,11 @@ export function StorefrontHome({
               </a>
             </div>
 
-            <div className="lg:col-span-9 grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div
+              className={`lg:col-span-9 grid grid-cols-1 gap-5 ${
+                excellentRating.reviews.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'
+              }`}
+            >
               {excellentRating.reviews.map((rev, idx) => {
                 const topAccent = ['border-t-[#E34F4D]', 'border-t-[#A8A3D8]', 'border-t-[#EAC76F]'][
                   idx % 3
@@ -447,7 +445,7 @@ export function StorefrontHome({
               <div className="flex flex-wrap gap-3 pt-6">
                 <button
                   onClick={() => onNavigate('products', 'Ice Creams')}
-                  className="px-5 py-2.5 bg-white text-[#E34F4D] text-sm font-semibold rounded-xl hover:bg-[#FFF7F8] transition-colors cursor-pointer"
+                  className="px-5 py-2.5 bg-white text-[#E34F4D] text-sm font-semibold rounded-xl hover:bg-[#FFF7F8] cursor-pointer transition-colors"
                 >
                   Order Now
                 </button>
@@ -480,7 +478,7 @@ export function StorefrontHome({
                     <button
                       key={item.category}
                       onClick={() => onNavigate('products', item.category)}
-                      className="group bg-white rounded-xl border border-[#F4C4CF] hover:border-[#E34F4D] p-2 text-center transition-colors cursor-pointer"
+                      className="group bg-white rounded-xl border border-[#F4C4CF] hover:border-[#E34F4D] p-2 text-center cursor-pointer transition-colors"
                     >
                       <div className="aspect-square rounded-lg overflow-hidden bg-[#FFF7F8] mb-2">
                         <SafeImage
@@ -489,7 +487,7 @@ export function StorefrontHome({
                           className="w-full h-full object-cover"
                         />
                       </div>
-                      <p className="text-[11px] font-semibold text-[#303030] group-hover:text-[#E34F4D] truncate">
+                      <p className="text-[11px] font-semibold text-[#303030] group-hover:text-[#E34F4D] truncate transition-colors">
                         {item.category}
                       </p>
                     </button>
@@ -503,7 +501,7 @@ export function StorefrontHome({
                     <button
                       key={cat}
                       onClick={() => onNavigate('products', cat)}
-                      className="px-3 py-1 text-[11px] font-semibold rounded-lg bg-white border border-[#F4C4CF] text-[#4A4A4A] hover:border-[#E34F4D] hover:text-[#E34F4D] transition-colors cursor-pointer"
+                      className="px-3 py-1 text-[11px] font-semibold rounded-lg bg-white border border-[#F4C4CF] text-[#4A4A4A] hover:border-[#E34F4D] hover:text-[#E34F4D] cursor-pointer transition-colors"
                     >
                       {cat}
                     </button>

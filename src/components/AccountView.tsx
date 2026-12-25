@@ -95,7 +95,7 @@ export function AccountView({
         </div>
         <button
           onClick={onSignOut}
-          className="px-4 py-2 text-xs font-semibold text-[#4A4A4A] bg-white border border-[#F4C4CF] rounded-lg hover:text-[#E34F4D] hover:border-[#E34F4D] inline-flex items-center gap-2 transition-colors cursor-pointer self-start"
+          className="px-4 py-2 text-xs font-semibold text-[#4A4A4A] bg-white border border-[#F4C4CF] rounded-lg hover:text-[#E34F4D] hover:border-[#E34F4D] inline-flex items-center gap-2 cursor-pointer self-start transition-colors"
         >
           <LogOut className="w-3.5 h-3.5" />
           Sign Out
@@ -196,7 +196,7 @@ export function AccountView({
         <button
           type="submit"
           disabled={saving}
-          className="px-5 py-2.5 bg-[#E34F4D] text-white text-sm font-semibold rounded-lg hover:bg-[#cc413f] transition-colors cursor-pointer disabled:opacity-60"
+          className="px-5 py-2.5 bg-[#E34F4D] text-white text-sm font-semibold rounded-lg hover:bg-[#cc413f] cursor-pointer disabled:opacity-60 transition-colors"
         >
           {saving ? 'Saving...' : 'Save Changes'}
         </button>
@@ -291,7 +291,7 @@ export function AccountView({
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-lg hover:bg-[#cc413f] cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-lg hover:bg-[#cc413f] cursor-pointer transition-colors"
               >
                 Save Address
               </button>
@@ -332,7 +332,7 @@ export function AccountView({
                 <button
                   onClick={() => handleRemoveAddress(addr.id)}
                   aria-label="Delete address"
-                  className="p-1.5 text-[#6E6E6E] hover:text-[#E34F4D] cursor-pointer"
+                  className="p-1.5 text-[#6E6E6E] hover:text-[#E34F4D] cursor-pointer transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

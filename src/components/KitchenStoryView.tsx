@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { Award, CheckCircle2, Heart, PackageCheck, ShieldCheck, Sparkles } from 'lucide-react';
 import { CAKEPLUS_BRAND } from '../lib/cakeplusBrand';
 import type { AppView } from '../types/bakery';
@@ -121,46 +120,11 @@ const CELEBRATION_SHOWCASE = [
   },
 ];
 
-function useScrollReveal() {
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
-
-    const elements = Array.from(root.querySelectorAll<HTMLElement>('.cp-reveal'));
-    if (!elements.length) return;
-
-    if (!('IntersectionObserver' in window)) {
-      elements.forEach((el) => el.classList.add('cp-visible'));
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('cp-visible');
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: '0px 0px -24px 0px' }
-    );
-
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
-
-  return containerRef;
-}
-
 export function KitchenStoryView({ onNavigate }: KitchenStoryViewProps) {
   const { aboutPage } = CAKEPLUS_BRAND;
-  const containerRef = useScrollReveal();
 
   return (
-    <div ref={containerRef} className="space-y-16 lg:space-y-24 py-10 lg:py-14">
+    <div className="space-y-16 lg:space-y-24 py-10 lg:py-14">
       {/* 1. The Kitchen */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-white border-2 border-[#F4C4CF] rounded-3xl p-7 sm:p-11 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center shadow-sm">
@@ -221,7 +185,7 @@ export function KitchenStoryView({ onNavigate }: KitchenStoryViewProps) {
       </section>
 
       {/* 2. From Ingredients to Creation */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 cp-reveal">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-[#FFF4F6] border border-[#F4C4CF] rounded-3xl px-6 py-10 sm:px-10 sm:py-14 lg:px-14 space-y-10">
           <div className="text-center max-w-2xl mx-auto space-y-2.5">
             <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
@@ -263,7 +227,7 @@ export function KitchenStoryView({ onNavigate }: KitchenStoryViewProps) {
       </section>
 
       {/* 3. The Art of Cake Making */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 cp-reveal">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-5 space-y-5">
             <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
@@ -316,7 +280,7 @@ export function KitchenStoryView({ onNavigate }: KitchenStoryViewProps) {
       </section>
 
       {/* 4. Freshness and Hygiene */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 cp-reveal">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-[#E34F4D] text-white rounded-3xl p-8 sm:p-12 lg:p-14 shadow-sm">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-5 space-y-4">
@@ -357,7 +321,7 @@ export function KitchenStoryView({ onNavigate }: KitchenStoryViewProps) {
       </section>
 
       {/* 5. Every Celebration Has a Cake */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-9 cp-reveal">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-9">
         <div className="text-center max-w-2xl mx-auto space-y-2.5">
           <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D]">
             Made for Your Moments

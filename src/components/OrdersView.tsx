@@ -224,7 +224,7 @@ export function OrdersView({ orders, onNavigate }: OrdersViewProps) {
                     <button
                       disabled={payingOrderId === order.id || razorpayReady === false}
                       onClick={() => void handleRetryPayment(order)}
-                      className="px-4 py-2 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      className="px-4 py-2 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
                       {razorpayReady === false

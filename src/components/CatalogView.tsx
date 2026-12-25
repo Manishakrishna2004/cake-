@@ -214,7 +214,7 @@ export function CatalogView({
             type="button"
             onClick={() => scrollCategories('left')}
             aria-label="Scroll categories left"
-            className="hidden md:flex w-8 h-8 rounded-lg bg-white border border-[#F4C4CF] hover:border-[#E34F4D] text-[#303030] items-center justify-center shrink-0 cursor-pointer"
+            className="hidden md:flex w-8 h-8 rounded-lg bg-white border border-[#F4C4CF] hover:border-[#E34F4D] text-[#303030] items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -245,7 +245,7 @@ export function CatalogView({
             type="button"
             onClick={() => scrollCategories('right')}
             aria-label="Scroll categories right"
-            className="hidden md:flex w-8 h-8 rounded-lg bg-white border border-[#F4C4CF] hover:border-[#E34F4D] text-[#303030] items-center justify-center shrink-0 cursor-pointer"
+            className="hidden md:flex w-8 h-8 rounded-lg bg-white border border-[#F4C4CF] hover:border-[#E34F4D] text-[#303030] items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -366,7 +366,7 @@ export function CatalogView({
               return (
                 <article
                   key={product.id}
-                  className="group bg-white border border-[#F4C4CF] rounded-2xl overflow-hidden flex flex-col hover:border-[#E34F4D] transition-colors shadow-xs"
+                  className="group bg-white border border-[#F4C4CF] rounded-2xl overflow-hidden flex flex-col hover:border-[#E34F4D] shadow-xs transition-colors"
                 >
                   <button
                     onClick={() => onSelectProduct(product)}
@@ -390,7 +390,7 @@ export function CatalogView({
                     </div>
                     <button
                       onClick={() => onSelectProduct(product)}
-                      className="text-left font-semibold text-base text-[#303030] mb-1 line-clamp-1 group-hover:text-[#E34F4D] transition-colors cursor-pointer"
+                      className="text-left font-semibold text-base text-[#303030] mb-1 line-clamp-1 group-hover:text-[#E34F4D] cursor-pointer transition-colors"
                     >
                       {product.name}
                     </button>
@@ -418,7 +418,7 @@ export function CatalogView({
                             ? onSelectProduct(product)
                             : onAddToCart(product, 1, { unitPrice: product.price })
                         }
-                        className="px-3.5 py-1.5 text-xs font-semibold bg-[#E34F4D] text-white rounded-lg hover:bg-[#c93e3c] transition-colors disabled:opacity-40 whitespace-nowrap cursor-pointer"
+                        className="px-3.5 py-1.5 text-xs font-semibold bg-[#E34F4D] text-white rounded-lg hover:bg-[#c93e3c] disabled:opacity-40 whitespace-nowrap cursor-pointer transition-colors"
                       >
                         {hasVariants ? 'Select Options' : 'Add to Cart'}
                       </button>
@@ -480,7 +480,7 @@ export function CatalogView({
                   <button
                     onClick={() => onSelectProduct(null)}
                     aria-label="Close product details"
-                    className="p-1 text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
+                    className="p-1 text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer transition-colors"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -503,7 +503,7 @@ export function CatalogView({
                         <button
                           key={ct}
                           onClick={() => setDetailCakeType(ct)}
-                          className={`px-4 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                          className={`px-4 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
                             detailCakeType === ct
                               ? 'bg-[#E34F4D] text-white border-[#E34F4D]'
                               : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -524,7 +524,7 @@ export function CatalogView({
                         <button
                           key={w}
                           onClick={() => setDetailWeight(w)}
-                          className={`px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                          className={`px-3.5 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
                             detailWeight === w
                               ? 'bg-[#303030] text-white border-[#303030]'
                               : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#303030]'
@@ -573,7 +573,7 @@ export function CatalogView({
                     });
                     onSelectProduct(null);
                   }}
-                  className="flex-1 py-3 px-5 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-colors disabled:opacity-40 cursor-pointer"
+                  className="flex-1 py-3 px-5 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] disabled:opacity-40 cursor-pointer transition-colors"
                 >
                   Add to Cart · {formatCurrency(activeDetailPrice * detailQty)}
                 </button>

@@ -88,7 +88,7 @@ export function NotificationsDrawer({
                 <button
                   key={n.id}
                   onClick={handleClick}
-                  className={`w-full text-left p-5 transition-colors hover:bg-[#FFF7F8] cursor-pointer flex gap-3.5 items-start ${
+                  className={`w-full text-left p-5 hover:bg-[#FFF7F8] cursor-pointer flex gap-3.5 items-start ${
                     !n.isRead ? 'bg-[#FFF7F8]' : 'bg-white'
                   }`}
                 >

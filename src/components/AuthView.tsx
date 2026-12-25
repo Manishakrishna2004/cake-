@@ -216,7 +216,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
                 setInfoMsg(null);
                 setNeedsVerifyEmail(false);
               }}
-              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
                 loginPortal === 'standard'
                   ? 'bg-[#E34F4D] text-white'
                   : 'text-[#4A4A4A] hover:text-[#303030]'
@@ -231,7 +231,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
                 setError(null);
                 setInfoMsg(null);
               }}
-              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                 loginPortal === 'staff'
                   ? 'bg-[#303030] text-white'
                   : 'text-[#4A4A4A] hover:text-[#303030]'
@@ -280,7 +280,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
                 type="button"
                 disabled={busy}
                 onClick={handleGoogle}
-                className="w-full py-3 px-5 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full py-3 px-5 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 <span>{busy ? 'Connecting...' : 'Continue with Google'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -295,7 +295,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
               <button
                 type="button"
                 onClick={() => setShowEmailForm((prev) => !prev)}
-                className="w-full py-2.5 px-4 text-xs font-semibold text-[#303030] border border-[#F4C4CF] rounded-xl hover:bg-[#FFF7F8] transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 text-xs font-semibold text-[#303030] border border-[#F4C4CF] rounded-xl hover:bg-[#FFF7F8] cursor-pointer transition-colors"
               >
                 {showEmailForm ? 'Hide Email & Password Form' : 'Log In / Register with Email & Password'}
               </button>
@@ -362,7 +362,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full py-2.5 px-4 bg-[#303030] text-white text-sm font-semibold rounded-xl hover:bg-[#1a1a1a] cursor-pointer disabled:opacity-60"
+                    className="w-full py-2.5 px-4 bg-[#303030] text-white text-sm font-semibold rounded-xl hover:bg-[#1a1a1a] cursor-pointer disabled:opacity-60 transition-colors"
                   >
                     {mode === 'login' ? 'Log In with Email' : 'Create Customer Account'}
                   </button>
@@ -391,7 +391,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
                       type="button"
                       disabled={busy}
                       onClick={handleResendStaffVerification}
-                      className="px-3 py-1.5 bg-white border border-[#FCA5A5] text-[#991B1B] font-semibold rounded-lg cursor-pointer hover:bg-[#FEE2E2]"
+                      className="px-3 py-1.5 bg-white border border-[#FCA5A5] text-[#991B1B] font-semibold rounded-lg cursor-pointer hover:bg-[#FEE2E2] transition-colors"
                     >
                       Resend Verification Email
                     </button>
@@ -437,7 +437,7 @@ export function AuthView({ onSuccess, defaultStaffMode = false }: AuthViewProps)
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full py-3 px-5 bg-[#303030] hover:bg-[#1a1a1a] text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="w-full py-3 px-5 bg-[#303030] hover:bg-[#1a1a1a] text-white text-sm font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
                 >
                   <span>{busy ? 'Signing in...' : 'Sign In to Kitchen Dashboard'}</span>
                   <ArrowRight className="w-4 h-4" />

@@ -80,7 +80,7 @@ export function Header({
           </p>
           <a
             href={CAKEPLUS_BRAND.phoneHref}
-            className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+            className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 hover:opacity-90"
           >
             <Phone className="w-3 h-3" />
             <span>{CAKEPLUS_BRAND.phoneDisplay}</span>
@@ -113,7 +113,7 @@ export function Header({
               <button
                 key={item.target}
                 onClick={() => handleNav(item.target, item.category)}
-                className={`relative py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`relative py-1.5 whitespace-nowrap shrink-0 transition-colors duration-200 ease-out cursor-pointer ${
                   active ? 'text-[#E34F4D] font-semibold' : 'hover:text-[#E34F4D]'
                 }`}
               >
@@ -245,7 +245,7 @@ export function Header({
           ) : (
             <button
               onClick={() => handleNav('login')}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#E34F4D] rounded-xl hover:bg-[#c93e3c] transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#E34F4D] rounded-xl hover:bg-[#c93e3c] transition-colors duration-200 ease-out whitespace-nowrap cursor-pointer shadow-xs"
             >
               Log In
             </button>
@@ -272,10 +272,10 @@ export function Header({
                 <button
                   key={item.target}
                   onClick={() => handleNav(item.target, item.category)}
-                  className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-xl cursor-pointer ${
+                  className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-xl transition-colors duration-150 ease-out cursor-pointer ${
                     active
                       ? 'bg-[#FFF0F3] text-[#E34F4D] font-semibold'
-                      : 'text-[#303030] hover:bg-[#FFF7F8]'
+                      : 'text-[#303030] hover:bg-[#FFF7F8] hover:text-[#E34F4D]'
                   }`}
                 >
                   {item.label}

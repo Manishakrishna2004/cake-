@@ -296,9 +296,7 @@ export function CustomCakeStudio({
     setConfirmedOrder(null);
     setError(null);
     if (targetMethod === 'guided') setStep(1);
-    window.setTimeout(() => {
-      studioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 40);
+    studioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleCustomizeFromGallery = (product: Product, tags: GalleryFilter[]) => {
@@ -542,14 +540,14 @@ export function CustomCakeStudio({
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <button
                 onClick={() => jumpToStudio('upload')}
-                className="px-6 py-3.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="px-6 py-3.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <ImagePlus className="w-4 h-4" />
                 Upload Your Cake Inspiration
               </button>
               <button
                 onClick={() => jumpToStudio('guided')}
-                className="px-6 py-3.5 bg-white hover:bg-[#FFDBE2] text-[#303030] border border-[#F4C4CF] hover:border-[#E34F4D] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="px-6 py-3.5 bg-white hover:bg-[#FFDBE2] text-[#303030] border border-[#F4C4CF] hover:border-[#E34F4D] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Sparkles className="w-4 h-4 text-[#E34F4D]" />
                 Customize Your Cake Step by Step
@@ -620,7 +618,7 @@ export function CustomCakeStudio({
             <button
               key={cat}
               onClick={() => setGalleryFilter(cat)}
-              className={`px-4 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`px-4 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 cursor-pointer ${
                 galleryFilter === cat
                   ? 'bg-[#E34F4D] text-white border-[#E34F4D]'
                   : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -661,7 +659,7 @@ export function CustomCakeStudio({
                   </span>
                   <button
                     onClick={() => handleCustomizeFromGallery(product, tags)}
-                    className="px-3 py-1.5 text-xs font-semibold text-[#E34F4D] bg-[#FFF7F8] hover:bg-[#E34F4D] hover:text-white border border-[#F4C4CF] hover:border-[#E34F4D] rounded-lg transition-colors cursor-pointer"
+                    className="px-3 py-1.5 text-xs font-semibold text-[#E34F4D] bg-[#FFF7F8] hover:bg-[#E34F4D] hover:text-white border border-[#F4C4CF] hover:border-[#E34F4D] rounded-lg cursor-pointer transition-colors"
                   >
                     Customize Similar
                   </button>
@@ -722,7 +720,7 @@ export function CustomCakeStudio({
                 setMethod('upload');
                 setError(null);
               }}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
                 method === 'upload' ? 'bg-[#E34F4D] text-white' : 'text-[#4A4A4A] hover:text-[#303030]'
               }`}
             >
@@ -734,7 +732,7 @@ export function CustomCakeStudio({
                 setMethod('guided');
                 setError(null);
               }}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
                 method === 'guided' ? 'bg-[#E34F4D] text-white' : 'text-[#4A4A4A] hover:text-[#303030]'
               }`}
             >
@@ -810,7 +808,7 @@ export function CustomCakeStudio({
                             type="button"
                             onClick={() => removeUploadedImage(idx)}
                             aria-label="Remove image"
-                            className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-white/95 text-[#E34F4D] border border-[#F4C4CF] hover:bg-[#E34F4D] hover:text-white transition-colors cursor-pointer"
+                            className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-white/95 text-[#E34F4D] border border-[#F4C4CF] hover:bg-[#E34F4D] hover:text-white cursor-pointer transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -863,7 +861,7 @@ export function CustomCakeStudio({
                           key={ct}
                           type="button"
                           onClick={() => setCakeType(ct)}
-                          className={`py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                          className={`py-2.5 text-xs font-semibold rounded-xl border cursor-pointer ${
                             cakeType === ct
                               ? 'bg-[#303030] text-white border-[#303030]'
                               : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -949,7 +947,7 @@ export function CustomCakeStudio({
                           key={mode}
                           type="button"
                           onClick={() => setFulfillmentType(mode)}
-                          className={`py-2.5 text-xs font-semibold rounded-xl border capitalize transition-colors cursor-pointer ${
+                          className={`py-2.5 text-xs font-semibold rounded-xl border capitalize cursor-pointer ${
                             fulfillmentType === mode
                               ? 'bg-[#E34F4D] text-white border-[#E34F4D]'
                               : 'bg-white text-[#4A4A4A] border-[#F4C4CF]'
@@ -1006,7 +1004,7 @@ export function CustomCakeStudio({
                 <button
                   type="submit"
                   disabled={submitting || processingUpload}
-                  className="w-full py-3.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full py-3.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl cursor-pointer disabled:opacity-60 transition-colors"
                 >
                   {submitting
                     ? 'Submitting Request...'
@@ -1041,7 +1039,7 @@ export function CustomCakeStudio({
                         type="button"
                         onClick={() => setStep(s)}
                         aria-label={`Go to step ${s}`}
-                        className={`h-2 w-8 rounded-full transition-colors cursor-pointer ${
+                        className={`h-2 w-8 rounded-full cursor-pointer ${
                           s <= step ? 'bg-[#E34F4D]' : 'bg-[#FFDBE2]'
                         }`}
                       />
@@ -1064,7 +1062,7 @@ export function CustomCakeStudio({
                               key={occ.name}
                               type="button"
                               onClick={() => setOccasion(occ.name)}
-                              className={`text-left rounded-2xl border overflow-hidden transition-colors cursor-pointer ${
+                              className={`text-left rounded-2xl border overflow-hidden cursor-pointer ${
                                 active
                                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -1108,7 +1106,7 @@ export function CustomCakeStudio({
                               key={sh.name}
                               type="button"
                               onClick={() => setShape(sh.name)}
-                              className={`p-3.5 rounded-2xl border text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
+                              className={`p-3.5 rounded-2xl border text-center flex flex-col items-center gap-1.5 cursor-pointer ${
                                 active
                                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -1141,7 +1139,7 @@ export function CustomCakeStudio({
                               key={fl.name}
                               type="button"
                               onClick={() => setFlavour(fl.name)}
-                              className={`rounded-2xl border overflow-hidden text-left transition-colors cursor-pointer ${
+                              className={`rounded-2xl border overflow-hidden text-left cursor-pointer ${
                                 active
                                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -1179,7 +1177,7 @@ export function CustomCakeStudio({
                               key={ct}
                               type="button"
                               onClick={() => setCakeType(ct)}
-                              className={`px-4 py-3 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                              className={`px-4 py-3 text-xs font-semibold rounded-xl border cursor-pointer ${
                                 cakeType === ct
                                   ? 'bg-[#303030] text-white border-[#303030]'
                                   : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -1201,7 +1199,7 @@ export function CustomCakeStudio({
                               key={fr}
                               type="button"
                               onClick={() => setFrosting(fr)}
-                              className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                              className={`px-3 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
                                 frosting === fr
                                   ? 'bg-[#E34F4D] text-white border-[#E34F4D]'
                                   : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -1226,7 +1224,7 @@ export function CustomCakeStudio({
                               key={s.label}
                               type="button"
                               onClick={() => setSizeIdx(idx)}
-                              className={`px-4 py-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                              className={`px-4 py-3 rounded-xl border text-left cursor-pointer ${
                                 active
                                   ? 'bg-[#FFF7F8] border-[#E34F4D]'
                                   : 'bg-white border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -1250,7 +1248,7 @@ export function CustomCakeStudio({
                             key={fill}
                             type="button"
                             onClick={() => setFilling(fill)}
-                            className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border text-left transition-colors cursor-pointer ${
+                            className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border text-left cursor-pointer ${
                               filling === fill
                                 ? 'bg-[#303030] text-white border-[#303030]'
                                 : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -1279,7 +1277,7 @@ export function CustomCakeStudio({
                               key={c.name}
                               type="button"
                               onClick={() => setColorCombination(c.name)}
-                              className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                              className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer ${
                                 active
                                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -1315,7 +1313,7 @@ export function CustomCakeStudio({
                               key={t.name}
                               type="button"
                               onClick={() => setDesignStyle(t.name)}
-                              className={`rounded-2xl border overflow-hidden text-left transition-colors cursor-pointer ${
+                              className={`rounded-2xl border overflow-hidden text-left cursor-pointer ${
                                 active
                                   ? 'border-[#E34F4D] bg-[#FFF7F8]'
                                   : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
@@ -1362,7 +1360,7 @@ export function CustomCakeStudio({
                               key={dec}
                               type="button"
                               onClick={() => toggleDecoration(dec)}
-                              className={`px-3.5 py-2 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              className={`px-3.5 py-2 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 cursor-pointer ${
                                 active
                                   ? 'bg-[#303030] text-white border-[#303030]'
                                   : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -1630,7 +1628,7 @@ export function CustomCakeStudio({
                     <button
                       type="button"
                       onClick={() => setStep((s) => Math.min(5, s + 1))}
-                      className="px-6 py-2.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-6 py-2.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       Next Step
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1640,7 +1638,7 @@ export function CustomCakeStudio({
                       type="button"
                       disabled={submitting}
                       onClick={() => handleSubmit()}
-                      className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                      className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer disabled:opacity-60 transition-colors"
                     >
                       {submitting
                         ? 'Submitting Request...'
@@ -1770,7 +1768,7 @@ export function CustomCakeStudio({
             </div>
             <button
               onClick={() => jumpToStudio('guided')}
-              className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap self-start transition-colors cursor-pointer"
+              className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap self-start cursor-pointer transition-colors"
             >
               Request a Quote
             </button>

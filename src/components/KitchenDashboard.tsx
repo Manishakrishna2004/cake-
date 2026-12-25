@@ -371,7 +371,7 @@ export function KitchenDashboard({
             key={t.id}
             type="button"
             onClick={() => setFilter(t.id)}
-            className={`px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap cursor-pointer transition-colors ${
+            className={`px-4 py-2 text-xs font-semibold rounded-xl whitespace-nowrap cursor-pointer ${
               filter === t.id
                 ? 'bg-[#E34F4D] text-white'
                 : 'bg-white border border-[#F4C4CF] text-[#4A4A4A] hover:border-[#E34F4D]'
@@ -490,7 +490,7 @@ export function KitchenDashboard({
                         type="button"
                         disabled={!canJoin || busyId === order.id}
                         onClick={() => void handleVolunteer(order)}
-                        className="w-full py-2.5 px-4 rounded-xl bg-[#39865B] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#2d6d49] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full py-2.5 px-4 rounded-xl bg-[#39865B] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#2d6d49] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         <Hand className="w-4 h-4" />
                         {busyId === order.id

@@ -1,6 +1,7 @@
 import { Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { CAKEPLUS_BRAND, getWhatsAppUrl } from '../lib/cakeplusBrand';
 import type { AppView } from '../types/bakery';
+import { FacebookLogo, InstagramLogo, YouTubeLogo } from './SocialIcons';
 
 interface FooterProps {
   onNavigate: (view: AppView, category?: string) => void;
@@ -40,18 +41,20 @@ export function Footer({ onNavigate }: FooterProps) {
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               {[
-                { label: 'Facebook', href: CAKEPLUS_BRAND.facebook, hover: 'hover:bg-[#1877F2]' },
-                { label: 'Instagram', href: CAKEPLUS_BRAND.instagram, hover: 'hover:bg-[#E1306C]' },
-                { label: 'YouTube', href: CAKEPLUS_BRAND.youtube, hover: 'hover:bg-[#FF0000]' },
-              ].map((social) => (
+                { label: 'Facebook', href: CAKEPLUS_BRAND.facebook, hover: 'hover:bg-[#1877F2]', Icon: FacebookLogo },
+                { label: 'Instagram', href: CAKEPLUS_BRAND.instagram, hover: 'hover:bg-[#E1306C]', Icon: InstagramLogo },
+                { label: 'YouTube', href: CAKEPLUS_BRAND.youtube, hover: 'hover:bg-[#FF0000]', Icon: YouTubeLogo },
+              ].map(({ label, href, hover, Icon }) => (
                 <a
-                  key={social.label}
-                  href={social.href}
+                  key={label}
+                  href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`px-3.5 py-2 rounded-xl bg-white/20 ${social.hover} text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5`}
+                  aria-label={label}
+                  title={label}
+                  className={`w-10 h-10 rounded-xl bg-white/20 ${hover} text-white transition-colors inline-flex items-center justify-center`}
                 >
-                  {social.label}
+                  <Icon className="w-5 h-5" />
                 </a>
               ))}
             </div>
@@ -68,7 +71,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 <li key={c}>
                   <button
                     onClick={() => onNavigate('products', c)}
-                    className="text-white/95 hover:text-[#303030] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                    className="text-white/95 hover:text-[#303030] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <span className="text-[#EAC76F]">›</span>
                     {c}
@@ -97,7 +100,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 <li key={link.label}>
                   <button
                     onClick={() => onNavigate(link.view, link.cat)}
-                    className="text-white/95 hover:text-[#303030] transition-colors cursor-pointer inline-block"
+                    className="text-white/95 hover:text-[#303030] cursor-pointer inline-block transition-colors"
                   >
                     {link.label}
                   </button>
@@ -116,7 +119,7 @@ export function Footer({ onNavigate }: FooterProps) {
               href={CAKEPLUS_BRAND.googleMapsSearchUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-start gap-2.5 text-white/95 hover:text-[#303030] transition-colors leading-relaxed"
+              className="flex items-start gap-2.5 text-white/95 hover:text-[#303030] leading-relaxed transition-colors"
             >
               <MapPin className="w-4 h-4 shrink-0 mt-1 text-[#EAC76F]" />
               <span>
@@ -136,7 +139,7 @@ export function Footer({ onNavigate }: FooterProps) {
             </a>
             <a
               href={`mailto:${CAKEPLUS_BRAND.email}`}
-              className="flex items-center gap-2.5 text-white/95 hover:text-[#303030] transition-colors break-all"
+              className="flex items-center gap-2.5 text-white/95 hover:text-[#303030] break-all transition-colors"
             >
               <Mail className="w-4 h-4 shrink-0 text-[#EAC76F]" />
               <span>{CAKEPLUS_BRAND.email}</span>

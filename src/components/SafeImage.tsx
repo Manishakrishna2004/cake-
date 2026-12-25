@@ -68,6 +68,8 @@ export function SafeImage({ src, imageId, alt, className = '' }: SafeImageProps)
     <img
       src={resolvedUrl}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

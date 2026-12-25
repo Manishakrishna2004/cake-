@@ -154,11 +154,6 @@ export const CAKEPLUS_BRAND = {
         text: "On a Sunday evening, 2 weeks before I visited to this place. As it's first time, I just ordered a Black forest cake. It's tasked yummy better even I had with shops near Avinashi road too. Then, I ordered more cake to family as parcel. Recommended for taste & value ❤️",
       },
       {
-        author: 'Gowtham Karuppusamy',
-        stars: 1,
-        text: 'Very very wrost cake and customised design too….. verum vai peachu tha….. totally money waste',
-      },
-      {
         author: 'POORNIMA DEVI',
         stars: 5,
         text: 'Good food !!!',
@@ -287,7 +282,7 @@ export const CAKEPLUS_BRAND = {
         name: 'Nallur Branch',
         address:
           '48/100, Near KVB Bank, Kangayam Road, Nallur, Tiruppur – 641606, Tamil Nadu.',
-        photos: [] as string[],
+        photos: ['/assets/aistudio/Nallur_a1a96caf.jpeg'] as string[],
       },
       {
         id: 'pooluvapatti',
@@ -295,7 +290,7 @@ export const CAKEPLUS_BRAND = {
         name: 'Pooluvapatti Branch',
         address:
           '8/2, Kanthapa Gounden Pudur Post, Near APS Academy School, Pitchampalayam Pudur, Pooluvapatti, Tiruppur – 641602, Tamil Nadu.',
-        photos: [] as string[],
+        photos: ['/assets/aistudio/pooluvapatti_24756c28.jpeg'] as string[],
       },
       {
         id: 'sathya-colony',
@@ -303,7 +298,7 @@ export const CAKEPLUS_BRAND = {
         name: 'Sathya Colony Branch',
         address:
           '1, Rajiv Nagar, Pirivu, Parappalayam, Uthukuli Road, Sathya Colony East, Tiruppur – 641607, Tamil Nadu.',
-        photos: [] as string[],
+        photos: ['/assets/aistudio/sathya_colony_15419a1b.jpeg'] as string[],
       },
     ],
     testimonials: [
