@@ -1,10 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Award,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Heart,
+  Images,
   Mail,
   MapPin,
   MessageCircle,
@@ -12,6 +15,7 @@ import {
   Phone,
   Sparkles,
   Star,
+  X,
 } from 'lucide-react';
 import { CAKEPLUS_BRAND, getWhatsAppUrl } from '../lib/cakeplusBrand';
 import { formatCurrency } from '../lib/dateUtils';
@@ -23,8 +27,55 @@ interface StaticViewProps {
   onNavigate: (view: AppView, category?: string) => void;
 }
 
+type BranchItem = (typeof CAKEPLUS_BRAND.aboutPage.branches)[number];
+
 export function AboutView({ onNavigate }: StaticViewProps) {
   const { aboutPage } = CAKEPLUS_BRAND;
+  const [activeBranch, setActiveBranch] = useState<BranchItem | null>(null);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+
+  const openBranchGallery = (branch: BranchItem) => {
+    setActiveBranch(branch);
+    setActivePhotoIndex(0);
+  };
+
+  const closeBranchGallery = () => {
+    setActiveBranch(null);
+    setActivePhotoIndex(0);
+  };
+
+  const showPrevPhoto = () => {
+    if (!activeBranch || activeBranch.photos.length === 0) return;
+    setActivePhotoIndex((prev) =>
+      prev === 0 ? activeBranch.photos.length - 1 : prev - 1
+    );
+  };
+
+  const showNextPhoto = () => {
+    if (!activeBranch || activeBranch.photos.length === 0) return;
+    setActivePhotoIndex((prev) =>
+      prev === activeBranch.photos.length - 1 ? 0 : prev + 1
+    );
+  };
+
+  useEffect(() => {
+    if (!activeBranch) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeBranchGallery();
+      } else if (e.key === 'ArrowLeft' && activeBranch.photos.length > 1) {
+        setActivePhotoIndex((prev) =>
+          prev === 0 ? activeBranch.photos.length - 1 : prev - 1
+        );
+      } else if (e.key === 'ArrowRight' && activeBranch.photos.length > 1) {
+        setActivePhotoIndex((prev) =>
+          prev === activeBranch.photos.length - 1 ? 0 : prev + 1
+        );
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeBranch]);
 
   return (
     <div className="space-y-16 lg:space-y-24 py-10 lg:py-14">
@@ -299,6 +350,178 @@ export function AboutView({ onNavigate }: StaticViewProps) {
           </div>
         </div>
       </section>
+
+      {/* Our Branches */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-[#FFF4F6] border border-[#F4C4CF] rounded-3xl px-6 py-10 sm:px-10 sm:py-14 lg:px-14 lg:py-16 space-y-10 shadow-xs">
+          <div className="text-center max-w-2xl mx-auto space-y-2.5">
+            <h2 className="font-display text-3xl sm:text-4xl text-[#303030] tracking-tight">
+              Our Branches
+            </h2>
+            <p className="text-sm sm:text-base text-[#4A4A4A]">
+              Visit Your Nearest Cake+ Store
+            </p>
+          </div>
+
+          <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-6 items-stretch">
+            {aboutPage.branches.map((branch, idx) => (
+              <article
+                key={branch.id}
+                className={`md:col-span-2 ${
+                  idx === 2 ? 'md:col-start-2' : ''
+                } bg-white border border-[#F4C4CF] hover:border-[#E34F4D] rounded-2xl p-7 sm:p-8 flex flex-col justify-between gap-6 shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 h-full md:min-h-[252px]`}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <h3 className="font-display text-2xl sm:text-[26px] text-[#303030] leading-snug">
+                      {branch.name}
+                    </h3>
+                    <span className="font-mono text-xs font-semibold tracking-widest text-[#E34F4D] bg-[#FFF7F8] border border-[#F4C4CF] rounded-lg px-2.5 py-1 shrink-0 tabular-nums">
+                      {branch.number}
+                    </span>
+                  </div>
+
+                  <p className="text-sm sm:text-[15px] text-[#4A4A4A] leading-relaxed">
+                    {branch.address}
+                  </p>
+                </div>
+
+                <div className="pt-5 border-t border-[#FFDBE2] flex items-center justify-between gap-4">
+                  <button
+                    type="button"
+                    onClick={() => openBranchGallery(branch)}
+                    className="w-full py-2.5 px-5 rounded-xl bg-[#E34F4D] hover:bg-[#c93e3c] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Images className="w-4 h-4 shrink-0" />
+                    <span>View Photos</span>
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Branch Photo Gallery Modal */}
+      {activeBranch && (
+        <div
+          className="fixed inset-0 z-50 bg-[#303030]/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="branch-gallery-title"
+          onClick={closeBranchGallery}
+        >
+          <div
+            className="bg-white border-2 border-[#F4C4CF] rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 py-5 bg-[#FFF7F8] border-b border-[#F4C4CF] flex items-start justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-semibold tracking-widest text-[#E34F4D] bg-white border border-[#F4C4CF] rounded-md px-2 py-0.5 tabular-nums">
+                    {activeBranch.number}
+                  </span>
+                  <h3
+                    id="branch-gallery-title"
+                    className="font-display text-2xl text-[#303030] truncate"
+                  >
+                    {activeBranch.name}
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-[#4A4A4A] leading-relaxed">
+                  {activeBranch.address}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeBranchGallery}
+                aria-label="Close photo gallery"
+                className="w-9 h-9 rounded-xl bg-white border border-[#F4C4CF] hover:border-[#E34F4D] hover:text-[#E34F4D] text-[#303030] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Gallery Body */}
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="relative aspect-[16/10] w-full rounded-2xl overflow-hidden bg-[#FFF7F8] border border-[#F4C4CF] flex items-center justify-center">
+                {activeBranch.photos.length > 0 ? (
+                  <>
+                    <SafeImage
+                      src={activeBranch.photos[activePhotoIndex]}
+                      alt={`${activeBranch.name} photograph ${activePhotoIndex + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={showPrevPhoto}
+                      disabled={activeBranch.photos.length <= 1}
+                      aria-label="Previous photo"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white border border-[#F4C4CF] text-[#303030] hover:text-[#E34F4D] flex items-center justify-center shadow-md disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={showNextPhoto}
+                      disabled={activeBranch.photos.length <= 1}
+                      aria-label="Next photo"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 hover:bg-white border border-[#F4C4CF] text-[#303030] hover:text-[#E34F4D] flex items-center justify-center shadow-md disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="px-6 py-10 text-center space-y-3 max-w-md">
+                    <div className="w-14 h-14 rounded-2xl bg-white border border-[#F4C4CF] text-[#E34F4D] flex items-center justify-center mx-auto shadow-xs">
+                      <Images className="w-7 h-7" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-display text-xl text-[#303030]">
+                        No Branch Photos Available Yet
+                      </p>
+                      <p className="text-sm text-[#4A4A4A] leading-relaxed">
+                        Authentic photographs for <strong>{activeBranch.name}</strong> have not been
+                        uploaded yet. Only verified photos of this branch will be displayed here.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Navigation Footer Bar */}
+              <div className="flex items-center justify-between gap-4 pt-1">
+                <button
+                  type="button"
+                  onClick={showPrevPhoto}
+                  disabled={activeBranch.photos.length <= 1}
+                  className="px-4 py-2 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] hover:border-[#E34F4D] text-[#303030] hover:text-[#E34F4D] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:hover:border-[#F4C4CF] disabled:hover:text-[#303030] disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Previous</span>
+                </button>
+
+                <span className="text-xs font-semibold text-[#4A4A4A] tabular-nums">
+                  {activeBranch.photos.length > 0
+                    ? `Photo ${activePhotoIndex + 1} of ${activeBranch.photos.length}`
+                    : '0 photos uploaded'}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={showNextPhoto}
+                  disabled={activeBranch.photos.length <= 1}
+                  className="px-4 py-2 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] hover:border-[#E34F4D] text-[#303030] hover:text-[#E34F4D] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:hover:border-[#F4C4CF] disabled:hover:text-[#303030] disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* F. Trusted by Our Customers */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">

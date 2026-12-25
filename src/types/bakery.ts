@@ -20,38 +20,75 @@ export const CAKEPLUS_CATEGORIES: CakePlusCategory[] = catalogData.categories;
 export type OrderStatus =
   | 'Order Received'
   | 'Confirmed'
+  | 'Order Confirmed'
   | 'Preparation Started'
+  | 'Preparing'
   | 'In Progress'
   | 'Preparation Completed'
   | 'Ready for Pickup / Delivery'
+  | 'Ready for Pickup / Out for Delivery'
   | 'Out for Delivery'
   | 'Completed'
   | 'Rejected';
 
 export const KITCHEN_STATUSES: OrderStatus[] = [
-  'Order Received',
-  'Preparation Started',
-  'In Progress',
+  'Order Confirmed',
+  'Preparing',
   'Preparation Completed',
-  'Ready for Pickup / Delivery',
+  'Ready for Pickup / Out for Delivery',
 ];
 
 export const CUSTOMER_TRACKING_STEPS: OrderStatus[] = [
   'Order Received',
-  'Confirmed',
-  'Preparation Started',
-  'In Progress',
-  'Ready for Pickup / Delivery',
-  'Out for Delivery',
+  'Order Confirmed',
+  'Preparing',
+  'Preparation Completed',
+  'Ready for Pickup / Out for Delivery',
   'Completed',
 ];
+
+export type BakeryBranch = 'Nallur' | 'Pooluvapatti' | 'Sathya Colony';
+
+export const BAKERY_BRANCHES: BakeryBranch[] = [
+  'Nallur',
+  'Pooluvapatti',
+  'Sathya Colony',
+];
+
+export type EmploymentStatus = 'Active' | 'Leaving' | 'Inactive';
+
+export type AssignmentMethod = 'owner_assigned' | 'staff_self_selection';
+
+export type TaskPhase =
+  | 'Prep'
+  | 'Baking'
+  | 'Frosting'
+  | 'Decoration'
+  | 'Tier Assembly'
+  | 'Packaging'
+  | 'Quality Check';
+
+export const TASK_PHASES: TaskPhase[] = [
+  'Prep',
+  'Baking',
+  'Frosting',
+  'Decoration',
+  'Tier Assembly',
+  'Packaging',
+  'Quality Check',
+];
+
+export type TaskStatus = 'pending' | 'in_progress' | 'completed';
 
 export type NotificationType =
   | 'new_product'
   | 'order_status'
   | 'new_order'
   | 'deadline_reminder'
-  | 'overdue_alert';
+  | 'overdue_alert'
+  | 'team_open'
+  | 'team_filled'
+  | 'help_requested';
 
 export interface Product {
   id: string;
@@ -86,6 +123,14 @@ export interface UserProfile {
   email: string;
   phone?: string;
   role: UserRole;
+  branch?: BakeryBranch | '';
+  employmentStatus?: EmploymentStatus;
+  currentEmployeeId?: string;
+  staffSlotId?: string;
+  sessionValidAfter?: number;
+  mustChangePassword?: boolean;
+  joinedAt?: Timestamp | null;
+  accessRevokedAt?: Timestamp | null;
   notifyNewProducts: boolean;
   notifyOrderUpdates: boolean;
   notifyReminders: boolean;
@@ -112,11 +157,24 @@ export interface KitchenStaff {
   id: string;
   name: string;
   email: string;
+  slotEmail?: string;
   phone?: string;
+  branch?: BakeryBranch | '';
   specialty: string;
+  skills?: string[];
+  experienceYears?: number;
+  tierCakeExperience?: boolean;
+  completedOrdersCount?: number;
+  maxActiveOrders?: number;
   shift: string;
   status: 'active' | 'off_duty';
+  employmentStatus?: EmploymentStatus;
+  currentEmployeeId?: string;
   linkedUid?: string;
+  joinedAt?: Timestamp | null;
+  sessionValidAfter?: number;
+  mustChangePassword?: boolean;
+  passwordResetSentAt?: Timestamp | null;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -196,6 +254,146 @@ export interface CustomCakeSpec {
   quoteNote?: string;
 }
 
+export interface OrderTeamMember {
+  staffSlotId: string;
+  uid: string;
+  employeeId: string;
+  name: string;
+  branch: BakeryBranch | '';
+  method: 'owner_assigned' | 'volunteer';
+  joinedAtMs: number;
+  roleNote?: string;
+}
+
+export interface OrderQualityCheck {
+  passed: boolean;
+  checkedByUid?: string;
+  checkedByEmployeeId?: string;
+  checkedByName?: string;
+  checkedAtMs?: number;
+  note?: string;
+}
+
+export interface OrderHelpRequest {
+  active: boolean;
+  reason?: string;
+  requestedByUid?: string;
+  requestedByEmployeeId?: string;
+  requestedByName?: string;
+  requestedAtMs?: number;
+}
+
+export interface OrderTask {
+  id: string;
+  orderId: string;
+  title: string;
+  phase: TaskPhase;
+  status: TaskStatus;
+  assignedToUid: string;
+  assignedToEmployeeId: string;
+  assignedToName: string;
+  notes?: string;
+  delayReason?: string;
+  startedAtMs?: number;
+  completedAtMs?: number;
+  createdByUid: string;
+  createdByEmployeeId: string;
+  createdByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface OrderComment {
+  id: string;
+  orderId: string;
+  authorUid: string;
+  authorEmployeeId: string;
+  authorName: string;
+  authorRole: UserRole;
+  branch: BakeryBranch | '';
+  message: string;
+  createdAt?: Timestamp | null;
+}
+
+export interface EmployeeOrderSummary {
+  orderId: string;
+  orderNumber: string;
+  branch: BakeryBranch | '';
+  roleNote: string;
+  orderStatus: string;
+  tasksAssigned: number;
+  tasksCompleted: number;
+  taskTitles: string[];
+  prepNotes: string;
+  delays: string[];
+  startedAtMs?: number;
+  completedAtMs?: number;
+}
+
+export interface EmployeeHistoryRecord {
+  id: string;
+  employmentId: string;
+  slotId: string;
+  email?: string;
+  slotEmail?: string; // Backward compatibility for archived legacy records
+  linkedUid: string;
+  employeeName: string;
+  branch: BakeryBranch | '';
+  skills: string[];
+  experienceYears: number;
+  tierCakeExperience: boolean;
+  phone?: string;
+  shift: string;
+  joinedAtMs: number;
+  leftAtMs: number;
+  replacedByOwnerUid: string;
+  replacedByOwnerName: string;
+  replacementReason: string;
+  successorEmployeeId: string;
+  successorName: string;
+  historyBackupConfirmed: boolean;
+  totalOrdersWorked: number;
+  completedTasksCount: number;
+  pendingTasksReassigned: number;
+  ordersWorked: EmployeeOrderSummary[];
+  createdAt?: Timestamp | null;
+}
+
+export type AuditLogType =
+  | 'owner_assigned'
+  | 'opened_for_volunteers'
+  | 'staff_volunteered'
+  | 'team_filled'
+  | 'team_reopened'
+  | 'task_created'
+  | 'task_updated'
+  | 'quality_check'
+  | 'help_requested'
+  | 'branch_changed'
+  | 'staff_created'
+  | 'staff_replaced'
+  | 'password_reset_sent'
+  | 'staff_deactivated'
+  | 'order_status_updated';
+
+export interface ProductionAuditLog {
+  id: string;
+  type: AuditLogType;
+  orderId?: string;
+  orderNumber?: string;
+  branch?: BakeryBranch | '';
+  staffSlotId?: string;
+  actorUid: string;
+  actorEmployeeId?: string;
+  actorName: string;
+  actorRole: UserRole;
+  targetUid?: string;
+  targetEmployeeId?: string;
+  targetName?: string;
+  summary: string;
+  createdAt?: Timestamp | null;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -214,11 +412,29 @@ export interface Order {
   subtotal: number;
   deliveryFee: number;
   total: number;
-  paymentMethod: 'cash_on_delivery' | 'pay_on_pickup' | 'card_confirmed';
-  paymentStatus: 'pending' | 'paid' | 'refunded';
+  paymentMethod: 'cash_on_delivery' | 'pay_on_pickup' | 'card_confirmed' | 'online_razorpay_test';
+  paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  paymentMode?: 'test';
   status: OrderStatus;
   assignedStaffId: string;
+  assignedStaffUid?: string;
   assignedStaffName: string;
+  branch?: BakeryBranch | '';
+  assignmentMethod?: AssignmentMethod;
+  assignedByUid?: string;
+  assignedByName?: string;
+  assignedAt?: Timestamp | null;
+  staffRequired?: number;
+  teamOpenForVolunteers?: boolean;
+  assignedStaffUids?: string[];
+  assignedMembers?: OrderTeamMember[];
+  tasksCount?: number;
+  tasksCompletedCount?: number;
+  finalQualityCheck?: OrderQualityCheck;
+  helpRequested?: OrderHelpRequest;
+  teamClosedAtMs?: number;
   kitchenNotes: string;
   reminderSentTwoDays: boolean;
   createdAt?: Timestamp | null;
@@ -270,7 +486,9 @@ export type AppView =
   | 'products'
   | 'catalog'
   | 'about'
+  | 'our-kitchen'
   | 'contact'
+  | 'gallery'
   | 'custom-cake'
   | 'cart'
   | 'orders'

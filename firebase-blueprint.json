@@ -136,16 +136,20 @@
           "enum": [
             "Order Received",
             "Confirmed",
+            "Order Confirmed",
             "Preparation Started",
+            "Preparing",
             "In Progress",
             "Preparation Completed",
             "Ready for Pickup / Delivery",
+            "Ready for Pickup / Out for Delivery",
             "Out for Delivery",
             "Completed",
             "Rejected"
           ]
         },
         "assignedStaffId": { "type": "string", "maxLength": 128 },
+        "assignedStaffUid": { "type": "string", "maxLength": 128 },
         "assignedStaffName": { "type": "string", "maxLength": 100 },
         "kitchenNotes": { "type": "string", "maxLength": 600 },
         "reminderSentTwoDays": { "type": "boolean" },

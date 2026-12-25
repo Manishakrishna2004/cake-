@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  Archive,
   BarChart3,
   BellRing,
+  Building2,
   ChefHat,
   ClipboardList,
   Download,
   ImagePlus,
+  KeyRound,
   LayoutDashboard,
   Pencil,
   Plus,
+  RefreshCw,
   ShoppingBag,
   SlidersHorizontal,
   Trash2,
@@ -39,6 +43,7 @@ import {
   fetchAllUsers,
   fetchBroadcastHistory,
   importCakePlusCatalogToFirestore,
+  provisionKitchenStaffLoginAccount,
   saveKitchenStaffMember,
   saveProductAndNotify,
   syncTwoDayDeliveryReminders,
@@ -46,30 +51,63 @@ import {
   updateUserProfile,
   uploadCompressedImage,
 } from '../lib/firestoreService';
+import {
+  assignOrderToMultipleStaff,
+  deactivateStaffSlot,
+  fetchAllEmployeeHistory,
+  fetchProductionAuditLogs,
+  getOrderAssignmentMethod,
+  getOrderBranchLabel,
+  getStaffActiveWorkload,
+  makeEmployeeId,
+  publishOrderForVolunteers,
+  sendStaffPasswordResetEmail,
+  writeProductionAuditLog,
+} from '../lib/productionService';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
+  BAKERY_BRANCHES,
   PRODUCT_CATEGORIES,
+  type AssignmentMethod,
+  type BakeryBranch,
   type CustomCakeOptionsConfig,
+  type EmployeeHistoryRecord,
   type KitchenStaff,
   type Order,
   type OrderStatus,
   type Product,
   type ProductBroadcast,
+  type ProductionAuditLog,
   type UserProfile,
   type UserRole,
 } from '../types/bakery';
 import { CustomCakeOptionsEditor } from './CustomCakeOptionsEditor';
+import { EmployeeHistoryViewer } from './EmployeeHistoryViewer';
+import { OrderTeamPanel } from './OrderTeamPanel';
+import { OwnerProductionPanel } from './OwnerProductionPanel';
 import { SafeImage } from './SafeImage';
+import { StaffReplacementModal } from './StaffReplacementModal';
 
-type OwnerTab = 'overview' | 'orders' | 'products' | 'custom-options' | 'customers' | 'kitchen' | 'reports';
+type OwnerTab =
+  | 'overview'
+  | 'production'
+  | 'orders'
+  | 'products'
+  | 'custom-options'
+  | 'customers'
+  | 'kitchen'
+  | 'reports';
 
 const ALL_ORDER_STATUSES: OrderStatus[] = [
   'Order Received',
   'Confirmed',
+  'Order Confirmed',
   'Preparation Started',
+  'Preparing',
   'In Progress',
   'Preparation Completed',
   'Ready for Pickup / Delivery',
+  'Ready for Pickup / Out for Delivery',
   'Out for Delivery',
   'Completed',
   'Rejected',
@@ -97,17 +135,25 @@ export function OwnerDashboard({
   const [tab, setTab] = useState<OwnerTab>('overview');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [broadcasts, setBroadcasts] = useState<ProductBroadcast[]>([]);
+  const [employeeHistory, setEmployeeHistory] = useState<EmployeeHistoryRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<ProductionAuditLog[]>([]);
   const [importing, setImporting] = useState(false);
 
   const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'urgent' | 'custom' | 'completed'>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [orderAssignId, setOrderAssignId] = useState('');
+  const [orderBranch, setOrderBranch] = useState<BakeryBranch | ''>('');
+  const [orderAllocationMethod, setOrderAllocationMethod] = useState<AssignmentMethod>('owner_assigned');
+  const [orderSelectedStaffIds, setOrderSelectedStaffIds] = useState<string[]>([]);
+  const [orderRoleNotes, setOrderRoleNotes] = useState<Record<string, string>>({});
+  const [orderStaffRequired, setOrderStaffRequired] = useState('2');
+  const [orderKeepMembersOnReopen, setOrderKeepMembersOnReopen] = useState(true);
   const [orderDeadline, setOrderDeadline] = useState('');
   const [orderStatus, setOrderStatus] = useState<OrderStatus>('Confirmed');
   const [orderPayment, setOrderPayment] = useState<Order['paymentStatus']>('pending');
   const [orderNotes, setOrderNotes] = useState('');
   const [orderQuotePrice, setOrderQuotePrice] = useState('');
   const [orderQuoteNote, setOrderQuoteNote] = useState('');
+  const [orderSaving, setOrderSaving] = useState(false);
 
   const [productSearch, setProductSearch] = useState('');
   const [showProductForm, setShowProductForm] = useState(false);
@@ -127,19 +173,38 @@ export function OwnerDashboard({
   const [pPublished, setPPublished] = useState(true);
   const [pSaving, setPSaving] = useState(false);
 
+  const [staffSubTab, setStaffSubTab] = useState<'active' | 'history'>('active');
+  const [staffBranchFilter, setStaffBranchFilter] = useState<string>('all');
   const [showStaffForm, setShowStaffForm] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<KitchenStaff | null>(null);
+  const [replacingStaff, setReplacingStaff] = useState<KitchenStaff | null>(null);
   const [sName, setSName] = useState('');
+  const [sBranch, setSBranch] = useState<BakeryBranch>('Nallur');
   const [sEmail, setSEmail] = useState('');
+  const [sPassword, setSPassword] = useState('');
   const [sPhone, setSPhone] = useState('');
   const [sSpecialty, setSSpecialty] = useState('');
+  const [sSkills, setSSkills] = useState('Fresh Cream, Decoration');
+  const [sExpYears, setSExpYears] = useState('1');
+  const [sTierExp, setSTierExp] = useState(false);
+  const [sMaxCap, setSMaxCap] = useState('4');
   const [sShift, setSShift] = useState('Morning · 09:00 – 17:00');
+  const [sSaving, setSSaving] = useState(false);
+  const [sError, setSError] = useState<string | null>(null);
 
   const [salesRange, setSalesRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
 
   const refreshOwnerMeta = async () => {
-    const [u, b] = await Promise.all([fetchAllUsers(), fetchBroadcastHistory()]);
+    const [u, b, h, logs] = await Promise.all([
+      fetchAllUsers(),
+      fetchBroadcastHistory(),
+      fetchAllEmployeeHistory().catch(() => []),
+      fetchProductionAuditLogs().catch(() => []),
+    ]);
     setUsers(u);
     setBroadcasts(b);
+    setEmployeeHistory(h);
+    setAuditLogs(logs);
   };
 
   useEffect(() => {
@@ -236,7 +301,21 @@ export function OwnerDashboard({
 
   const openOrderModal = (order: Order) => {
     setSelectedOrder(order);
-    setOrderAssignId(order.assignedStaffId);
+    setOrderBranch((order.branch as BakeryBranch) || '');
+    setOrderAllocationMethod(getOrderAssignmentMethod(order));
+    const initialIds = order.assignedMembers?.length
+      ? order.assignedMembers.map((m) => m.staffSlotId).filter(Boolean)
+      : order.assignedStaffId
+        ? [order.assignedStaffId]
+        : [];
+    setOrderSelectedStaffIds(initialIds);
+    const notesMap: Record<string, string> = {};
+    (order.assignedMembers || []).forEach((m) => {
+      if (m.staffSlotId && m.roleNote) notesMap[m.staffSlotId] = m.roleNote;
+    });
+    setOrderRoleNotes(notesMap);
+    setOrderStaffRequired(String(order.staffRequired || Math.max(2, initialIds.length || 2)));
+    setOrderKeepMembersOnReopen(Boolean(order.assignedMembers?.length));
     setOrderDeadline(order.prepDeadline || order.deliveryDate);
     setOrderStatus(order.status);
     setOrderPayment(order.paymentStatus);
@@ -255,40 +334,84 @@ export function OwnerDashboard({
 
   const handleSaveOrder = async () => {
     if (!selectedOrder) return;
-    const member = staff.find((s) => s.id === orderAssignId);
-    const patch: Parameters<typeof updateOrderByOwner>[1] = {
-      status: orderStatus,
-      assignedStaffId: orderAssignId,
-      assignedStaffName: member?.name ?? '',
-      prepDeadline: orderDeadline,
-      kitchenNotes: orderNotes,
-      paymentStatus: orderPayment,
-    };
+    setOrderSaving(true);
+    try {
+      let updatedSpec = selectedOrder.customCake;
+      let nextSubtotal: number | undefined;
+      let nextTotal: number | undefined;
 
-    if (selectedOrder.customCake) {
-      const parsedPrice = Number(orderQuotePrice);
-      const confirmQuote =
-        !Number.isNaN(parsedPrice) && parsedPrice > 0 && orderStatus !== 'Rejected';
-      const updatedSpec = {
-        ...selectedOrder.customCake,
-        quoteNote: orderQuoteNote.trim(),
-        ...(confirmQuote
-          ? {
-              confirmedPrice: Math.round(parsedPrice),
-              quoteStatus: 'confirmed' as const,
-            }
-          : {}),
-      };
-      patch.customCake = updatedSpec;
-      if (confirmQuote) {
-        patch.subtotal = Math.round(parsedPrice);
-        patch.total = Math.round(parsedPrice) + selectedOrder.deliveryFee;
+      if (selectedOrder.customCake) {
+        const parsedPrice = Number(orderQuotePrice);
+        const confirmQuote =
+          !Number.isNaN(parsedPrice) && parsedPrice > 0 && orderStatus !== 'Rejected';
+        updatedSpec = {
+          ...selectedOrder.customCake,
+          quoteNote: orderQuoteNote.trim(),
+          ...(confirmQuote
+            ? {
+                confirmedPrice: Math.round(parsedPrice),
+                quoteStatus: 'confirmed' as const,
+              }
+            : {}),
+        };
+        if (confirmQuote) {
+          nextSubtotal = Math.round(parsedPrice);
+          nextTotal = Math.round(parsedPrice) + selectedOrder.deliveryFee;
+        }
       }
-    }
 
-    await updateOrderByOwner(selectedOrder, patch);
-    onToast(`Order ${selectedOrder.orderNumber} updated.`);
-    setSelectedOrder(null);
+      if (orderAllocationMethod === 'staff_self_selection') {
+        if (!orderBranch) {
+          onToast('Please choose a branch before opening an order for staff self-selection.');
+          return;
+        }
+        // Save quote/payment changes first if any
+        if (orderPayment !== selectedOrder.paymentStatus || updatedSpec !== selectedOrder.customCake) {
+          await updateOrderByOwner(selectedOrder, {
+            paymentStatus: orderPayment,
+            ...(updatedSpec ? { customCake: updatedSpec } : {}),
+            ...(nextSubtotal !== undefined ? { subtotal: nextSubtotal } : {}),
+            ...(nextTotal !== undefined ? { total: nextTotal } : {}),
+          });
+        }
+        await publishOrderForVolunteers({
+          order: selectedOrder,
+          ownerProfile,
+          branch: orderBranch,
+          staffRequired: Math.max(1, Number(orderStaffRequired) || 1),
+          prepDeadline: orderDeadline,
+          kitchenNotes: orderNotes,
+          branchStaff: staff,
+          keepExistingMembers: orderKeepMembersOnReopen,
+          status: orderStatus === 'Order Received' ? 'Order Confirmed' : orderStatus,
+        });
+        onToast(`${selectedOrder.orderNumber} published to ${orderBranch} Open Team Orders.`);
+      } else {
+        const chosenStaff = staff.filter((s) => orderSelectedStaffIds.includes(s.id));
+        await assignOrderToMultipleStaff({
+          order: selectedOrder,
+          ownerProfile,
+          branch: orderBranch,
+          selectedStaff: chosenStaff,
+          prepDeadline: orderDeadline,
+          kitchenNotes: orderNotes,
+          status: orderStatus,
+          paymentStatus: orderPayment,
+          roleNotes: orderRoleNotes,
+          customCake: updatedSpec,
+          subtotal: nextSubtotal,
+          total: nextTotal,
+          users,
+        });
+        onToast(`Order ${selectedOrder.orderNumber} updated.`);
+      }
+      await refreshOwnerMeta();
+      setSelectedOrder(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update order.');
+    } finally {
+      setOrderSaving(false);
+    }
   };
 
   const openNewProductForm = () => {
@@ -396,24 +519,269 @@ export function OwnerDashboard({
     }
   };
 
-  const handleAddStaff = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!sName.trim() || !sEmail.trim()) return;
-    await saveKitchenStaffMember({
-      name: sName,
-      email: sEmail,
-      phone: sPhone,
-      specialty: sSpecialty || 'Fresh Cream & Custom Cakes',
-      shift: sShift,
-      status: 'active',
-      linkedUid: '',
-    });
+  const resetStaffForm = () => {
+    setEditingStaff(null);
     setSName('');
     setSEmail('');
+    setSPassword('');
     setSPhone('');
     setSSpecialty('');
-    setShowStaffForm(false);
-    onToast('Kitchen staff member added.');
+    setSSkills('Fresh Cream, Decoration');
+    setSExpYears('1');
+    setSTierExp(false);
+    setSMaxCap('4');
+    setSShift('Morning · 09:00 – 17:00');
+    setSError(null);
+  };
+
+  const openEditStaffForm = (member: KitchenStaff) => {
+    setEditingStaff(member);
+    setSName(member.name);
+    setSBranch((member.branch as BakeryBranch) || 'Nallur');
+    setSEmail(member.email || member.slotEmail || '');
+    setSPassword('');
+    setSPhone(member.phone || '');
+    setSSpecialty(member.specialty);
+    setSSkills((member.skills || [member.specialty]).join(', '));
+    setSExpYears(String(member.experienceYears ?? 1));
+    setSTierExp(Boolean(member.tierCakeExperience));
+    setSMaxCap(String(member.maxActiveOrders ?? 4));
+    setSShift(member.shift);
+    setSError(null);
+    setShowStaffForm(true);
+  };
+
+  const handleAddStaff = async (e: FormEvent) => {
+    e.preventDefault();
+    setSError(null);
+    if (!sName.trim() || !sEmail.trim()) return;
+    if (!editingStaff && sPassword && sPassword.length < 8) {
+      setSError('Login password must be at least 8 characters long.');
+      return;
+    }
+
+    setSSaving(true);
+    try {
+      const normalizedEmail = sEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        setSError('Please enter a valid personal email address.');
+        setSSaving(false);
+        return;
+      }
+
+      // Check duplicate email against existing staff records (preserving legacy records)
+      const duplicateStaff = staff.find(
+        (m) =>
+          m.id !== editingStaff?.id &&
+          ((m.email || '').trim().toLowerCase() === normalizedEmail ||
+            (m.slotEmail || '').trim().toLowerCase() === normalizedEmail)
+      );
+      if (duplicateStaff) {
+        setSError(
+          `This email address is already assigned to ${duplicateStaff.name} (${duplicateStaff.branch || 'No Branch'}). Each staff member must have a unique email address.`
+        );
+        setSSaving(false);
+        return;
+      }
+
+      const parsedSkills = sSkills
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const safeSkills = parsedSkills.length > 0 ? parsedSkills : ['Fresh Cream'];
+
+      if (editingStaff) {
+        await saveKitchenStaffMember(
+          {
+            name: sName.trim(),
+            email: normalizedEmail,
+            ...(editingStaff.slotEmail ? { slotEmail: editingStaff.slotEmail } : {}),
+            phone: sPhone.trim(),
+            branch: sBranch,
+            specialty: sSpecialty.trim() || safeSkills.join(', '),
+            skills: safeSkills,
+            experienceYears: Number(sExpYears) || 0,
+            tierCakeExperience: sTierExp,
+            maxActiveOrders: Number(sMaxCap) || 4,
+            completedOrdersCount: editingStaff.completedOrdersCount ?? 0,
+            shift: sShift.trim(),
+            status: editingStaff.status,
+            employmentStatus: editingStaff.employmentStatus ?? 'Active',
+            currentEmployeeId: editingStaff.currentEmployeeId || makeEmployeeId(),
+            linkedUid: editingStaff.linkedUid || '',
+          },
+          editingStaff.id
+        );
+        if (editingStaff.linkedUid) {
+          await updateUserProfile(editingStaff.linkedUid, {
+            name: sName.trim(),
+            phone: sPhone.trim(),
+            branch: sBranch,
+          });
+        }
+        resetStaffForm();
+        setShowStaffForm(false);
+        await refreshOwnerMeta();
+        onToast(`Updated staff details for ${sName.trim()}.`);
+        return;
+      }
+
+      const matchedUser = users.find((u) => u.email.toLowerCase() === normalizedEmail);
+      if (sPassword && matchedUser) {
+        setSError(
+          `An account with ${normalizedEmail} already exists (${matchedUser.name}). Leave the initial password blank to link that existing account instead of creating a duplicate.`
+        );
+        setSSaving(false);
+        return;
+      }
+
+      let linkedUid = '';
+      let verificationSent = false;
+      let sessionValidAfter: number | undefined;
+      const newEmpId = makeEmployeeId();
+
+      if (sPassword) {
+        const created = await provisionKitchenStaffLoginAccount({
+          name: sName.trim(),
+          email: normalizedEmail,
+          password: sPassword,
+          phone: sPhone.trim(),
+          branch: sBranch,
+          currentEmployeeId: newEmpId,
+          mustChangePassword: true,
+        });
+        linkedUid = created.uid;
+        verificationSent = created.verificationSent;
+        sessionValidAfter = created.sessionValidAfter;
+      } else if (matchedUser) {
+        await updateUserProfile(matchedUser.uid, {
+          role: 'kitchen',
+          branch: sBranch,
+          employmentStatus: 'Active',
+          currentEmployeeId: newEmpId,
+        });
+        linkedUid = matchedUser.uid;
+      }
+
+      const staffId = await saveKitchenStaffMember({
+        name: sName.trim(),
+        email: normalizedEmail,
+        phone: sPhone.trim(),
+        branch: sBranch,
+        specialty: sSpecialty.trim() || safeSkills.join(', '),
+        skills: safeSkills,
+        experienceYears: Number(sExpYears) || 0,
+        tierCakeExperience: sTierExp,
+        maxActiveOrders: Number(sMaxCap) || 4,
+        completedOrdersCount: 0,
+        shift: sShift.trim(),
+        status: 'active',
+        employmentStatus: 'Active',
+        currentEmployeeId: newEmpId,
+        linkedUid,
+        sessionValidAfter,
+        mustChangePassword: Boolean(sPassword),
+      });
+
+      if (linkedUid) {
+        await updateUserProfile(linkedUid, { staffSlotId: staffId });
+      }
+
+      await writeProductionAuditLog({
+        type: 'staff_created',
+        branch: sBranch,
+        staffSlotId: staffId,
+        actorUid: ownerProfile.uid,
+        actorName: ownerProfile.name,
+        actorRole: 'owner',
+        targetUid: linkedUid,
+        targetEmployeeId: newEmpId,
+        targetName: sName.trim(),
+        summary: `Added ${sBranch} kitchen staff member ${sName.trim()} (${normalizedEmail}).`,
+      });
+
+      resetStaffForm();
+      setShowStaffForm(false);
+      await refreshOwnerMeta();
+      if (sPassword) {
+        onToast(
+          verificationSent
+            ? `Kitchen Staff account created for ${sName.trim()} (${sBranch}). Verification email sent to ${normalizedEmail}.`
+            : `Kitchen Staff account created for ${sName.trim()} (${sBranch}).`
+        );
+      } else if (matchedUser) {
+        onToast(`Linked existing user ${matchedUser.name} to ${sBranch} Branch.`);
+      } else {
+        onToast('Staff member saved. Add an initial password or link an existing user to enable login.');
+      }
+    } catch (err) {
+      setSError(err instanceof Error ? err.message : 'Unable to create Kitchen Staff account.');
+    } finally {
+      setSSaving(false);
+    }
+  };
+
+  const handleLinkExistingStaff = async (member: KitchenStaff, userUid: string) => {
+    const empId = member.currentEmployeeId || makeEmployeeId();
+    await saveKitchenStaffMember(
+      {
+        ...member,
+        currentEmployeeId: empId,
+        linkedUid: userUid,
+      },
+      member.id
+    );
+    if (userUid) {
+      await updateUserProfile(userUid, {
+        role: 'kitchen',
+        branch: member.branch || '',
+        employmentStatus: member.employmentStatus || 'Active',
+        currentEmployeeId: empId,
+        staffSlotId: member.id,
+      });
+    }
+    await refreshOwnerMeta();
+    onToast(userUid ? `Linked login account to ${member.name}.` : `Unlinked login from ${member.name}.`);
+  };
+
+  const handleSendPasswordReset = async (member: KitchenStaff) => {
+    try {
+      const targetEmail = member.email || member.slotEmail || '';
+      await sendStaffPasswordResetEmail(targetEmail);
+      await writeProductionAuditLog({
+        type: 'password_reset_sent',
+        branch: member.branch || '',
+        staffSlotId: member.id,
+        actorUid: ownerProfile.uid,
+        actorName: ownerProfile.name,
+        actorRole: 'owner',
+        targetUid: member.linkedUid || '',
+        targetEmployeeId: member.currentEmployeeId || '',
+        targetName: member.name,
+        summary: `Sent Firebase password-reset email to ${targetEmail}.`,
+      });
+      await refreshOwnerMeta();
+      onToast(`Password-reset email sent to ${targetEmail}.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to send password-reset email.');
+    }
+  };
+
+  const handleToggleEmploymentStatus = async (
+    member: KitchenStaff,
+    nextStatus: 'Active' | 'Leaving' | 'Inactive'
+  ) => {
+    try {
+      await deactivateStaffSlot(member, ownerProfile, nextStatus);
+      await refreshOwnerMeta();
+      onToast(
+        nextStatus === 'Inactive'
+          ? `${member.name} deactivated and active sessions locked out.`
+          : `${member.name} marked ${nextStatus}.`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update staff status.');
+    }
   };
 
   const handleCheckReminders = async () => {
@@ -427,17 +795,51 @@ export function OwnerDashboard({
 
   const handleRoleChange = async (user: UserProfile, role: UserRole) => {
     await updateUserProfile(user.uid, { role });
+    if (role === 'kitchen') {
+      const existing = staff.find(
+        (m) => m.linkedUid === user.uid || m.email.toLowerCase() === user.email.toLowerCase()
+      );
+      if (existing) {
+        if (existing.linkedUid !== user.uid) {
+          await saveKitchenStaffMember(
+            {
+              ...existing,
+              linkedUid: user.uid,
+            },
+            existing.id
+          );
+        }
+      } else {
+        await saveKitchenStaffMember({
+          name: user.name,
+          email: user.email,
+          phone: user.phone || '',
+          branch: user.branch || '',
+          specialty: 'Fresh Cream & Custom Cakes',
+          skills: ['Fresh Cream'],
+          experienceYears: 0,
+          tierCakeExperience: false,
+          maxActiveOrders: 4,
+          shift: 'Morning · 09:00 – 17:00',
+          status: 'active',
+          employmentStatus: 'Active',
+          currentEmployeeId: makeEmployeeId(),
+          linkedUid: user.uid,
+        });
+      }
+    }
     await refreshOwnerMeta();
     onToast(`Updated ${user.name}'s role to ${role}.`);
   };
 
   const navTabs: { id: OwnerTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'production', label: 'Production Board', icon: Building2 },
     { id: 'orders', label: 'Orders', icon: ClipboardList },
     { id: 'products', label: `Products (${products.length})`, icon: ShoppingBag },
     { id: 'custom-options', label: 'Custom Options', icon: SlidersHorizontal },
     { id: 'customers', label: 'Customers', icon: Users },
-    { id: 'kitchen', label: 'Kitchen Team', icon: ChefHat },
+    { id: 'kitchen', label: 'Staff Management', icon: ChefHat },
     { id: 'reports', label: 'Broadcasts & Reports', icon: BarChart3 },
   ];
 
@@ -594,6 +996,14 @@ export function OwnerDashboard({
         </div>
       )}
 
+      {tab === 'production' && (
+        <OwnerProductionPanel
+          orders={orders}
+          auditLogs={auditLogs}
+          onManageOrder={openOrderModal}
+        />
+      )}
+
       {tab === 'orders' && (
         <div className="space-y-5">
           <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -653,7 +1063,15 @@ export function OwnerDashboard({
                           </span>
                         </td>
                         <td className="px-4 py-3.5 text-xs text-[#4A4A4A]">
-                          {o.assignedStaffName || 'Unassigned'}
+                          <p className="font-semibold text-[#303030]">
+                            {o.assignedStaffName || 'Unassigned'}
+                          </p>
+                          <p className="text-[10px] text-[#6E6E6E]">
+                            {getOrderBranchLabel(o)} ·{' '}
+                            {getOrderAssignmentMethod(o) === 'staff_self_selection'
+                              ? `Staff Self-Selected (${o.assignedMembers?.length ?? 0}/${o.staffRequired ?? 1})`
+                              : 'Owner Assigned'}
+                          </p>
                         </td>
                         <td className="px-4 py-3.5 text-xs font-semibold text-[#303030]">
                           {o.status}
@@ -825,94 +1243,413 @@ export function OwnerDashboard({
 
       {tab === 'kitchen' && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-2xl text-[#303030]">Kitchen Team Roster</h2>
-            <button
-              onClick={() => setShowStaffForm((p) => !p)}
-              className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Staff Member
-            </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl text-[#303030]">
+                Branch Staff Management
+              </h2>
+              <p className="text-xs text-[#4A4A4A]">
+                Register kitchen staff with their own existing personal email address for login,
+                verification, and password resets across all three branches.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStaffSubTab('active')}
+                className={`px-3.5 py-2 text-xs font-semibold rounded-xl cursor-pointer ${
+                  staffSubTab === 'active'
+                    ? 'bg-[#303030] text-white'
+                    : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
+                }`}
+              >
+                Active Staff ({staff.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStaffSubTab('history')}
+                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
+                  staffSubTab === 'history'
+                    ? 'bg-[#303030] text-white'
+                    : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
+                }`}
+              >
+                <Archive className="w-3.5 h-3.5" />
+                Previous Records ({employeeHistory.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetStaffForm();
+                  setStaffSubTab('active');
+                  setShowStaffForm((p) => !p);
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Staff Member
+              </button>
+            </div>
           </div>
 
-          {showStaffForm && (
-            <form
-              onSubmit={handleAddStaff}
-              className="bg-white border border-[#F4C4CF] rounded-2xl p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-            >
-              <input
-                type="text"
-                required
-                value={sName}
-                onChange={(e) => setSName(e.target.value)}
-                placeholder="Staff name"
-                className="px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-              />
-              <input
-                type="email"
-                required
-                value={sEmail}
-                onChange={(e) => setSEmail(e.target.value)}
-                placeholder="Email"
-                className="px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-              />
-              <input
-                type="tel"
-                value={sPhone}
-                onChange={(e) => setSPhone(e.target.value)}
-                placeholder="Mobile number"
-                className="px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-              />
-              <input
-                type="text"
-                value={sSpecialty}
-                onChange={(e) => setSSpecialty(e.target.value)}
-                placeholder="Specialty"
-                className="px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-              />
-              <input
-                type="text"
-                value={sShift}
-                onChange={(e) => setSShift(e.target.value)}
-                placeholder="Shift hours"
-                className="px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2.5 text-xs font-semibold bg-[#303030] text-white rounded-xl cursor-pointer"
-              >
-                Save Staff Record
-              </button>
-            </form>
-          )}
-
-          {staff.length === 0 ? (
-            <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-sm text-[#4A4A4A]">
-              No kitchen staff members added yet. Add your Tiruppur kitchen bakers to assign orders directly.
-            </div>
+          {staffSubTab === 'history' ? (
+            <EmployeeHistoryViewer records={employeeHistory} />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {staff.map((m) => (
-                <div
-                  key={m.id}
-                  className="bg-white border border-[#F4C4CF] rounded-2xl p-5 space-y-2"
+            <>
+              {showStaffForm && (
+                <form
+                  onSubmit={handleAddStaff}
+                  className="bg-white border border-[#F4C4CF] rounded-2xl p-6 space-y-4"
                 >
-                  <div className="flex items-start justify-between">
-                    <h3 className="font-display text-lg text-[#303030]">{m.name}</h3>
+                  <div className="space-y-1">
+                    <h3 className="font-display text-lg text-[#303030]">
+                      {editingStaff
+                        ? `Edit Staff Member: ${editingStaff.name}`
+                        : 'Add New Kitchen Staff Member'}
+                    </h3>
+                    <p className="text-xs text-[#4A4A4A]">
+                      {editingStaff
+                        ? 'Update branch, contact, skills, experience, capacity, or shift details. To replace a departing employee while preserving their full history, use Replace Staff instead.'
+                        : 'Each employee uses their own existing personal email address for Firebase Authentication login, email verification, and password resets. New staff must set their own private password at first login.'}
+                    </p>
+                  </div>
+
+                  {sError && (
+                    <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+                      {sError}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Full Employee Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={sName}
+                        onChange={(e) => setSName(e.target.value)}
+                        placeholder="Full Employee Name"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Branch *
+                      </label>
+                      <select
+                        value={sBranch}
+                        onChange={(e) => setSBranch(e.target.value as BakeryBranch)}
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl bg-white"
+                      >
+                        {BAKERY_BRANCHES.map((b) => (
+                          <option key={b} value={b}>
+                            {b} Branch
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Personal Email Address *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        disabled={Boolean(editingStaff)}
+                        value={sEmail}
+                        onChange={(e) => setSEmail(e.target.value)}
+                        placeholder="Personal Email Address"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl disabled:opacity-60"
+                      />
+                    </div>
+                    {!editingStaff && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                          Initial Password (min 8 chars, optional)
+                        </label>
+                        <input
+                          type="password"
+                          minLength={8}
+                          value={sPassword}
+                          onChange={(e) => setSPassword(e.target.value)}
+                          placeholder="Create temporary login password"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Mobile Number
+                      </label>
+                      <input
+                        type="tel"
+                        value={sPhone}
+                        onChange={(e) => setSPhone(e.target.value)}
+                        placeholder="Mobile number"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Skills
+                      </label>
+                      <input
+                        type="text"
+                        value={sSkills}
+                        onChange={(e) => setSSkills(e.target.value)}
+                        placeholder="Skills (Fresh Cream, Fondant, Photo)"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Experience (years)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={sExpYears}
+                        onChange={(e) => setSExpYears(e.target.value)}
+                        placeholder="Experience (years)"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Max Active Orders
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={25}
+                        value={sMaxCap}
+                        onChange={(e) => setSMaxCap(e.target.value)}
+                        placeholder="Max active orders"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Shift Hours
+                      </label>
+                      <input
+                        type="text"
+                        value={sShift}
+                        onChange={(e) => setSShift(e.target.value)}
+                        placeholder="Shift hours"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#303030] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sTierExp}
+                      onChange={(e) => setSTierExp(e.target.checked)}
+                      className="accent-[#E34F4D]"
+                    />
+                    Experienced with Multi-Tier Cakes
+                  </label>
+                  <div className="flex justify-end gap-2">
                     <button
-                      onClick={() => deleteKitchenStaffMember(m.id)}
-                      className="text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
+                      type="button"
+                      onClick={() => {
+                        setShowStaffForm(false);
+                        resetStaffForm();
+                      }}
+                      className="px-4 py-2.5 text-xs font-semibold border border-[#F4C4CF] rounded-xl cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sSaving}
+                      className="px-5 py-2.5 text-xs font-semibold bg-[#303030] text-white rounded-xl cursor-pointer disabled:opacity-60"
+                    >
+                      {sSaving
+                        ? 'Saving...'
+                        : editingStaff
+                          ? 'Save Staff Details'
+                          : 'Add Staff Member'}
                     </button>
                   </div>
-                  <p className="text-xs text-[#E34F4D] font-medium">{m.specialty}</p>
-                  <p className="text-xs text-[#4A4A4A]">{m.email}</p>
-                  <p className="text-xs text-[#4A4A4A]">{m.shift}</p>
+                </form>
+              )}
+
+              {/* Branch Filter */}
+              <div className="flex flex-wrap items-center gap-2">
+                {['all', ...BAKERY_BRANCHES, 'unassigned'].map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setStaffBranchFilter(b)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                      staffBranchFilter === b
+                        ? 'bg-[#E34F4D] text-white'
+                        : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
+                    }`}
+                  >
+                    {b === 'all' ? 'All Branches' : b === 'unassigned' ? 'No Branch' : b}
+                  </button>
+                ))}
+              </div>
+
+              {staff.length === 0 ? (
+                <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-sm text-[#4A4A4A]">
+                  No kitchen staff members added yet. Add your Nallur, Pooluvapatti, and Sathya
+                  Colony bakers using their personal email addresses.
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {staff
+                    .filter((m) => {
+                      if (staffBranchFilter === 'all') return true;
+                      if (staffBranchFilter === 'unassigned') return !m.branch;
+                      return m.branch === staffBranchFilter;
+                    })
+                    .map((m) => {
+                      const workload = getStaffActiveWorkload(m, orders);
+                      const maxCap = m.maxActiveOrders ?? 4;
+                      const empStatus = m.employmentStatus || 'Active';
+                      return (
+                        <div
+                          key={m.id}
+                          className="bg-white border border-[#F4C4CF] rounded-2xl p-5 space-y-3 flex flex-col justify-between"
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <h3 className="font-display text-lg text-[#303030]">{m.name}</h3>
+                                <p className="text-[11px] font-mono text-[#6E6E6E] break-all">
+                                  {m.email || m.slotEmail}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditStaffForm(m)}
+                                  className="text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
+                                  aria-label={`Edit ${m.name}`}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void deleteKitchenStaffMember(m.id)}
+                                  className="text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
+                                  aria-label={`Remove ${m.name}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                              <span className="px-2 py-0.5 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030]">
+                                {m.branch || 'Branch Not Assigned'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-lg border ${
+                                  empStatus === 'Active'
+                                    ? 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]'
+                                    : empStatus === 'Leaving'
+                                      ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                                      : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                                }`}
+                              >
+                                {empStatus}
+                              </span>
+                              {m.linkedUid ? (
+                                <span className="px-2 py-0.5 rounded-lg bg-[#F0FDF4] text-[#166534]">
+                                  Login Linked
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-lg bg-[#FFF7ED] text-[#9A3412]">
+                                  Unlinked
+                                </span>
+                              )}
+                              {m.tierCakeExperience && (
+                                <span className="px-2 py-0.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
+                                  Tier Cakes
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-xs text-[#E34F4D] font-medium">
+                              {(m.skills || [m.specialty]).join(', ')}
+                            </p>
+                            <p className="text-xs text-[#4A4A4A]">
+                              Exp: <strong>{m.experienceYears ?? 0} yr(s)</strong> · Workload:{' '}
+                              <strong className={workload >= maxCap ? 'text-[#B91C1C]' : 'text-[#303030]'}>
+                                {workload}/{maxCap}
+                              </strong>{' '}
+                              active · Completed: <strong>{m.completedOrdersCount ?? 0}</strong>
+                            </p>
+                            <p className="text-[11px] text-[#6E6E6E]">{m.shift}</p>
+                          </div>
+
+                          <div className="space-y-2.5 pt-3 border-t border-[#FFDBE2]">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setReplacingStaff(m)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#FFF0F3] border border-[#F4C4CF] text-[11px] font-semibold text-[#E34F4D] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                Replace Staff
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSendPasswordReset(m)}
+                                className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F4C4CF] text-[11px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                              >
+                                <KeyRound className="w-3 h-3 text-[#E34F4D]" />
+                                Reset Password
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <select
+                                value={empStatus}
+                                onChange={(e) =>
+                                  void handleToggleEmploymentStatus(
+                                    m,
+                                    e.target.value as 'Active' | 'Leaving' | 'Inactive'
+                                  )
+                                }
+                                className="px-2 py-1 text-[11px] border border-[#F4C4CF] rounded-lg bg-[#FFF7F8]"
+                                aria-label={`Employment status for ${m.name}`}
+                              >
+                                <option value="Active">Active</option>
+                                <option value="Leaving">Leaving</option>
+                                <option value="Inactive">Inactive (Lock)</option>
+                              </select>
+                              <select
+                                value={m.linkedUid || ''}
+                                onChange={(e) => void handleLinkExistingStaff(m, e.target.value)}
+                                className="px-2 py-1 text-[11px] border border-[#F4C4CF] rounded-lg bg-[#FFF7F8]"
+                                aria-label={`Linked login for ${m.name}`}
+                              >
+                                <option value="">No login linked</option>
+                                {users
+                                  .filter((u) => u.uid !== ownerProfile.uid)
+                                  .map((u) => (
+                                    <option key={u.uid} value={u.uid}>
+                                      {u.name}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -1198,36 +1935,277 @@ export function OwnerDashboard({
                 </div>
               );
             })()}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <select value={orderStatus} onChange={(e) => setOrderStatus(e.target.value as OrderStatus)} className="px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white">
-                {ALL_ORDER_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-              <select value={orderAssignId} onChange={(e) => setOrderAssignId(e.target.value)} className="px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white">
-                <option value="">Unassigned</option>
-                {staff.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-              <input type="date" value={orderDeadline} onChange={(e) => setOrderDeadline(e.target.value)} className="px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl font-mono" />
-              <select value={orderPayment} onChange={(e) => setOrderPayment(e.target.value as Order['paymentStatus'])} className="px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white">
-                <option value="pending">Pending</option>
-                <option value="paid">Paid</option>
-                <option value="refunded">Refunded</option>
-              </select>
+            {/* Branch & Status / Payment / Deadline */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                  Responsible Branch
+                </label>
+                <select
+                  value={orderBranch}
+                  onChange={(e) => setOrderBranch(e.target.value as BakeryBranch | '')}
+                  className="w-full px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white"
+                >
+                  <option value="">Branch Not Assigned</option>
+                  {BAKERY_BRANCHES.map((b) => (
+                    <option key={b} value={b}>
+                      {b} Branch
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                  Order Status
+                </label>
+                <select
+                  value={orderStatus}
+                  onChange={(e) => setOrderStatus(e.target.value as OrderStatus)}
+                  className="w-full px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white"
+                >
+                  {ALL_ORDER_STATUSES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                  Preparation Deadline
+                </label>
+                <input
+                  type="date"
+                  value={orderDeadline}
+                  onChange={(e) => setOrderDeadline(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                  Payment Status
+                </label>
+                <select
+                  value={orderPayment}
+                  onChange={(e) => setOrderPayment(e.target.value as Order['paymentStatus'])}
+                  className="w-full px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl bg-white"
+                >
+                  <option value="pending">Pending</option>
+                  <option value="paid">Paid</option>
+                  <option value="failed">Failed</option>
+                  <option value="refunded">Refunded</option>
+                </select>
+              </div>
             </div>
-            <textarea rows={3} value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)} placeholder="Kitchen instructions..." className="w-full px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl" />
+
+            {/* Dual Allocation Method Switcher */}
+            <div className="p-4 rounded-2xl bg-[#FFF7F8] border border-[#F4C4CF] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#303030]">
+                  Staff Allocation Method
+                </p>
+                <div className="inline-flex p-1 bg-white border border-[#F4C4CF] rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setOrderAllocationMethod('owner_assigned')}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      orderAllocationMethod === 'owner_assigned'
+                        ? 'bg-[#E34F4D] text-white'
+                        : 'text-[#4A4A4A]'
+                    }`}
+                  >
+                    Owner Assigns Staff
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderAllocationMethod('staff_self_selection')}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      orderAllocationMethod === 'staff_self_selection'
+                        ? 'bg-[#2F5E4E] text-white'
+                        : 'text-[#4A4A4A]'
+                    }`}
+                  >
+                    Open for Staff Selection
+                  </button>
+                </div>
+              </div>
+
+              {orderAllocationMethod === 'owner_assigned' ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-[#4A4A4A]">
+                    Select one or multiple staff members based on skills, tier-cake experience,
+                    availability, and current workload. Cross-branch assignment is owner-controlled.
+                  </p>
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {staff.length === 0 ? (
+                      <p className="text-xs text-[#6E6E6E]">No staff members added yet.</p>
+                    ) : (
+                      staff.map((m) => {
+                        const checked = orderSelectedStaffIds.includes(m.id);
+                        const workload = getStaffActiveWorkload(m, orders);
+                        const maxCap = m.maxActiveOrders ?? 4;
+                        const isInactive = m.employmentStatus === 'Inactive';
+                        return (
+                          <div
+                            key={m.id}
+                            className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${
+                              checked
+                                ? 'bg-white border-[#E34F4D]'
+                                : 'bg-white/70 border-[#F4C4CF]'
+                            }`}
+                          >
+                            <label className="flex items-start gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                disabled={isInactive}
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setOrderSelectedStaffIds((prev) => [...prev, m.id]);
+                                  } else {
+                                    setOrderSelectedStaffIds((prev) =>
+                                      prev.filter((id) => id !== m.id)
+                                    );
+                                  }
+                                }}
+                                className="accent-[#E34F4D] mt-0.5"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <p className="font-semibold text-[#303030]">
+                                  {m.name}{' '}
+                                  <span className="font-normal text-[#6E6E6E]">
+                                    ({m.branch || 'No Branch'})
+                                  </span>
+                                  {isInactive && (
+                                    <span className="ml-1.5 text-[10px] text-[#B91C1C]">
+                                      Inactive
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] text-[#4A4A4A]">
+                                  {(m.skills || [m.specialty]).join(', ')} ·{' '}
+                                  {m.experienceYears ?? 0}y exp
+                                  {m.tierCakeExperience ? ' · Tier Cakes' : ''} · Load:{' '}
+                                  {workload}/{maxCap} · Done: {m.completedOrdersCount ?? 0}
+                                </p>
+                              </div>
+                            </label>
+                            {checked && (
+                              <input
+                                type="text"
+                                value={orderRoleNotes[m.id] || ''}
+                                onChange={(e) =>
+                                  setOrderRoleNotes((prev) => ({
+                                    ...prev,
+                                    [m.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Optional task/role (e.g., Sponge & Tier Assembly)"
+                                className="w-full px-2.5 py-1 text-[11px] bg-[#FFF7F8] border border-[#F4C4CF] rounded-lg"
+                              />
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  <p className="text-[#4A4A4A]">
+                    Publish this order to <strong>Open Team Orders</strong> for{' '}
+                    <strong>{orderBranch || 'the selected branch'}</strong>. Staff in that branch
+                    can volunteer until the required team size is filled.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#303030] mb-1">
+                        Staff Members Required
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={15}
+                        value={orderStaffRequired}
+                        onChange={(e) => setOrderStaffRequired(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-[#F4C4CF] rounded-xl font-mono"
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-2 pt-5 cursor-pointer text-[#303030]">
+                      <input
+                        type="checkbox"
+                        checked={orderKeepMembersOnReopen}
+                        onChange={(e) => setOrderKeepMembersOnReopen(e.target.checked)}
+                        className="accent-[#2F5E4E]"
+                      />
+                      Keep already joined staff members
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {selectedOrder.paymentMethod === 'online_razorpay_test' && (
+              <p className="text-xs text-[#4A4A4A] bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl px-3.5 py-2.5">
+                Payment: <strong>Razorpay Online (Test Mode)</strong> · Status:{' '}
+                <strong className="capitalize">{selectedOrder.paymentStatus}</strong>
+                {selectedOrder.razorpayPaymentId ? ` · Ref: ${selectedOrder.razorpayPaymentId}` : ''}
+              </p>
+            )}
+            <textarea
+              rows={2}
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder="Preparation instructions for kitchen team..."
+              className="w-full px-3 py-2 text-sm border border-[#F4C4CF] rounded-xl"
+            />
+
+            <OrderTeamPanel
+              order={selectedOrder}
+              actor={ownerProfile}
+              isOwner={true}
+              isAssigned={true}
+              onToast={onToast}
+            />
+
             <div className="flex justify-end gap-2 pt-3 border-t border-[#FFDBE2]">
-              <button onClick={() => setSelectedOrder(null)} className="px-4 py-2 text-xs font-semibold border border-[#F4C4CF] rounded-xl cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="px-4 py-2 text-xs font-semibold border border-[#F4C4CF] rounded-xl cursor-pointer"
+              >
                 Cancel
               </button>
-              <button onClick={handleSaveOrder} className="px-5 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl cursor-pointer">
-                Update Order
+              <button
+                type="button"
+                disabled={orderSaving}
+                onClick={() => void handleSaveOrder()}
+                className="px-5 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl cursor-pointer disabled:opacity-60"
+              >
+                {orderSaving
+                  ? 'Saving...'
+                  : orderAllocationMethod === 'staff_self_selection'
+                    ? 'Publish to Open Team Orders'
+                    : 'Save Assignment & Order'}
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {replacingStaff && (
+        <StaffReplacementModal
+          slot={replacingStaff}
+          allOrders={orders}
+          ownerProfile={ownerProfile}
+          onClose={() => setReplacingStaff(null)}
+          onReassignOrder={(ord) => {
+            setReplacingStaff(null);
+            openOrderModal(ord);
+          }}
+          onReplaced={(msg) => {
+            onToast(msg);
+            void refreshOwnerMeta();
+          }}
+        />
       )}
     </div>
   );

@@ -14,8 +14,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  auth,
   db,
   handleFirestoreError,
+  isTransientFirestoreError,
   KITCHEN_INBOX_UID,
   OperationType,
   OWNER_EMAIL,
@@ -49,30 +51,40 @@ export async function ensureUserProfile(
   displayName: string
 ): Promise<UserProfile> {
   const ref = doc(db, 'users', uid);
-  try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      return snap.data() as UserProfile;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        return snap.data() as UserProfile;
+      }
+      const isOwnerAccount = email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+      const profilePayload = {
+        uid,
+        name: (displayName || email.split('@')[0] || 'Cake Plus Guest').slice(0, 100),
+        email: email.slice(0, 160),
+        phone: '',
+        role: (isOwnerAccount ? 'owner' : 'customer') as UserRole,
+        notifyNewProducts: true,
+        notifyOrderUpdates: true,
+        notifyReminders: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(ref, profilePayload);
+      const created = await getDoc(ref);
+      return created.data() as UserProfile;
+    } catch (err) {
+      if (attempt === 0 && isTransientFirestoreError(err)) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+      if (isTransientFirestoreError(err)) {
+        throw err;
+      }
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
     }
-    const isOwnerAccount = email.toLowerCase() === OWNER_EMAIL.toLowerCase();
-    const profilePayload = {
-      uid,
-      name: (displayName || email.split('@')[0] || 'Cake Plus Guest').slice(0, 100),
-      email: email.slice(0, 160),
-      phone: '',
-      role: (isOwnerAccount ? 'owner' : 'customer') as UserRole,
-      notifyNewProducts: true,
-      notifyOrderUpdates: true,
-      notifyReminders: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    await setDoc(ref, profilePayload);
-    const created = await getDoc(ref);
-    return created.data() as UserProfile;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
   }
+  handleFirestoreError(new Error('Unable to reach Firestore'), OperationType.WRITE, `users/${uid}`);
 }
 
 export async function updateUserProfile(
@@ -80,7 +92,18 @@ export async function updateUserProfile(
   patch: Partial<
     Pick<
       UserProfile,
-      'name' | 'phone' | 'notifyNewProducts' | 'notifyOrderUpdates' | 'notifyReminders' | 'role'
+      | 'name'
+      | 'phone'
+      | 'notifyNewProducts'
+      | 'notifyOrderUpdates'
+      | 'notifyReminders'
+      | 'role'
+      | 'branch'
+      | 'employmentStatus'
+      | 'currentEmployeeId'
+      | 'staffSlotId'
+      | 'mustChangePassword'
+      | 'sessionValidAfter'
     >
   >
 ): Promise<void> {
@@ -93,6 +116,12 @@ export async function updateUserProfile(
     if (patch.notifyOrderUpdates !== undefined) safePatch.notifyOrderUpdates = patch.notifyOrderUpdates;
     if (patch.notifyReminders !== undefined) safePatch.notifyReminders = patch.notifyReminders;
     if (patch.role !== undefined) safePatch.role = patch.role;
+    if (patch.branch !== undefined) safePatch.branch = patch.branch;
+    if (patch.employmentStatus !== undefined) safePatch.employmentStatus = patch.employmentStatus;
+    if (patch.currentEmployeeId !== undefined) safePatch.currentEmployeeId = patch.currentEmployeeId;
+    if (patch.staffSlotId !== undefined) safePatch.staffSlotId = patch.staffSlotId;
+    if (patch.mustChangePassword !== undefined) safePatch.mustChangePassword = patch.mustChangePassword;
+    if (patch.sessionValidAfter !== undefined) safePatch.sessionValidAfter = patch.sessionValidAfter;
     await updateDoc(ref, safePatch);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -366,29 +395,40 @@ export async function saveKitchenStaffMember(
 ): Promise<string> {
   const id = existingId ?? makeSafeId('staff');
   const ref = doc(db, 'kitchenStaff', id);
+  const normalizedEmail = payload.email.trim().toLowerCase().slice(0, 160);
   try {
+    const baseFields: Record<string, unknown> = {
+      name: payload.name.trim().slice(0, 100),
+      email: normalizedEmail,
+      phone: (payload.phone ?? '').trim().slice(0, 32),
+      branch: payload.branch ?? '',
+      specialty: payload.specialty.trim().slice(0, 100),
+      skills: (payload.skills ?? []).filter(Boolean).slice(0, 15),
+      experienceYears: Math.max(0, Math.min(60, Number(payload.experienceYears ?? 0) || 0)),
+      tierCakeExperience: Boolean(payload.tierCakeExperience),
+      completedOrdersCount: Math.max(0, Math.floor(Number(payload.completedOrdersCount ?? 0) || 0)),
+      maxActiveOrders: Math.max(1, Math.min(50, Math.floor(Number(payload.maxActiveOrders ?? 4) || 4))),
+      shift: payload.shift.trim().slice(0, 60),
+      status: payload.status,
+      employmentStatus: payload.employmentStatus ?? 'Active',
+      currentEmployeeId: (payload.currentEmployeeId ?? '').trim().slice(0, 128),
+      linkedUid: (payload.linkedUid ?? '').trim().slice(0, 128),
+      updatedAt: serverTimestamp(),
+    };
+    if (payload.sessionValidAfter !== undefined) {
+      baseFields.sessionValidAfter = payload.sessionValidAfter;
+    }
+    if (payload.mustChangePassword !== undefined) {
+      baseFields.mustChangePassword = payload.mustChangePassword;
+    }
+
     if (existingId) {
-      await updateDoc(ref, {
-        name: payload.name.trim().slice(0, 100),
-        email: payload.email.trim().slice(0, 160),
-        phone: (payload.phone ?? '').trim().slice(0, 32),
-        specialty: payload.specialty.trim().slice(0, 100),
-        shift: payload.shift.trim().slice(0, 60),
-        status: payload.status,
-        linkedUid: (payload.linkedUid ?? '').trim().slice(0, 128),
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(ref, baseFields);
     } else {
       await setDoc(ref, {
-        name: payload.name.trim().slice(0, 100),
-        email: payload.email.trim().slice(0, 160),
-        phone: (payload.phone ?? '').trim().slice(0, 32),
-        specialty: payload.specialty.trim().slice(0, 100),
-        shift: payload.shift.trim().slice(0, 60),
-        status: payload.status,
-        linkedUid: (payload.linkedUid ?? '').trim().slice(0, 128),
+        ...baseFields,
+        joinedAt: serverTimestamp(),
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       });
     }
     return id;
@@ -403,6 +443,79 @@ export async function deleteKitchenStaffMember(staffId: string): Promise<void> {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `kitchenStaff/${staffId}`);
   }
+}
+
+export async function provisionKitchenStaffLoginAccount(payload: {
+  name: string;
+  email: string;
+  password: string;
+  phone?: string;
+  branch?: KitchenStaff['branch'];
+  currentEmployeeId?: string;
+  staffSlotId?: string;
+  mustChangePassword?: boolean;
+}): Promise<{ uid: string; email: string; verificationSent: boolean; sessionValidAfter?: number }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in as Admin first.');
+  const idToken = await user.getIdToken();
+
+  const resp = await fetch('/api/staff/create-account', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      email: payload.email.trim().toLowerCase(),
+      password: payload.password,
+    }),
+  });
+
+  const data = (await resp.json().catch(() => ({}))) as {
+    uid?: string;
+    email?: string;
+    verificationSent?: boolean;
+    sessionValidAfter?: number;
+    error?: string;
+  };
+
+  if (!resp.ok || !data.uid || !data.email) {
+    throw new Error(data.error || 'Unable to create Kitchen Staff login account.');
+  }
+
+  // Create the verified owner-provisioned user profile with role = 'kitchen'
+  const userRef = doc(db, 'users', data.uid);
+  try {
+    await setDoc(userRef, {
+      uid: data.uid,
+      name: payload.name.trim().slice(0, 100),
+      email: data.email.slice(0, 160),
+      phone: (payload.phone ?? '').trim().slice(0, 32),
+      role: 'kitchen' as UserRole,
+      branch: payload.branch ?? '',
+      employmentStatus: 'Active',
+      currentEmployeeId: (payload.currentEmployeeId ?? '').slice(0, 128),
+      staffSlotId: (payload.staffSlotId ?? '').slice(0, 128),
+      ...(data.sessionValidAfter ? { sessionValidAfter: data.sessionValidAfter } : {}),
+      mustChangePassword: payload.mustChangePassword ?? true,
+      joinedAt: serverTimestamp(),
+      notifyNewProducts: false,
+      notifyOrderUpdates: true,
+      notifyReminders: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${data.uid}`);
+  }
+
+  return {
+    uid: data.uid,
+    email: data.email,
+    verificationSent: Boolean(data.verificationSent),
+    sessionValidAfter: data.sessionValidAfter,
+  };
 }
 
 export async function createOrder(
@@ -444,6 +557,7 @@ export async function createOrder(
       paymentStatus: payload.paymentStatus,
       status: 'Order Received',
       assignedStaffId: '',
+      assignedStaffUid: '',
       assignedStaffName: '',
       kitchenNotes: '',
       reminderSentTwoDays: false,
@@ -479,11 +593,45 @@ export async function createOrder(
   }
 }
 
+export async function recordOrderPaymentResult(
+  orderId: string,
+  result:
+    | {
+        status: 'paid';
+        razorpayOrderId: string;
+        razorpayPaymentId: string;
+        paymentMode: 'test';
+      }
+    | {
+        status: 'failed' | 'pending';
+        razorpayOrderId?: string;
+      }
+): Promise<void> {
+  const ref = doc(db, 'orders', orderId);
+  try {
+    const patch: Record<string, unknown> = {
+      paymentStatus: result.status,
+      updatedAt: serverTimestamp(),
+    };
+    if (result.razorpayOrderId) {
+      patch.razorpayOrderId = result.razorpayOrderId.slice(0, 80);
+    }
+    if (result.status === 'paid') {
+      patch.razorpayPaymentId = result.razorpayPaymentId.slice(0, 80);
+      patch.paymentMode = 'test';
+    }
+    await updateDoc(ref, patch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+  }
+}
+
 export async function updateOrderByOwner(
   order: Order,
   patch: {
     status?: OrderStatus;
     assignedStaffId?: string;
+    assignedStaffUid?: string;
     assignedStaffName?: string;
     prepDeadline?: string;
     kitchenNotes?: string;
@@ -498,6 +646,8 @@ export async function updateOrderByOwner(
     const updateData: Record<string, unknown> = { updatedAt: serverTimestamp() };
     if (patch.status !== undefined) updateData.status = patch.status;
     if (patch.assignedStaffId !== undefined) updateData.assignedStaffId = patch.assignedStaffId;
+    if (patch.assignedStaffUid !== undefined)
+      updateData.assignedStaffUid = patch.assignedStaffUid.slice(0, 128);
     if (patch.assignedStaffName !== undefined)
       updateData.assignedStaffName = patch.assignedStaffName.slice(0, 100);
     if (patch.prepDeadline !== undefined) updateData.prepDeadline = patch.prepDeadline;
@@ -544,16 +694,19 @@ export async function updateOrderByOwner(
 
     if (
       (patch.assignedStaffId && patch.assignedStaffId !== order.assignedStaffId) ||
+      (patch.assignedStaffUid && patch.assignedStaffUid !== order.assignedStaffUid) ||
+      (patch.status === 'Order Confirmed' && order.status !== 'Order Confirmed') ||
       (patch.status === 'Confirmed' && order.status !== 'Confirmed')
     ) {
       const staffName = patch.assignedStaffName || order.assignedStaffName || 'Kitchen Team';
-      const dedupeKey = `kitchen_assign_${order.id}_${patch.assignedStaffId || 'confirmed'}`;
+      const targetUid = patch.assignedStaffUid || order.assignedStaffUid || KITCHEN_INBOX_UID;
+      const dedupeKey = `kitchen_assign_${order.id}_${patch.assignedStaffUid || patch.assignedStaffId || 'confirmed'}`;
       await setDoc(doc(db, 'notifications', dedupeKey), {
-        recipientUid: KITCHEN_INBOX_UID,
+        recipientUid: targetUid,
         recipientRole: 'kitchen',
         type: 'order_status',
         title: `Assigned: ${order.orderNumber} (${staffName})`.slice(0, 160),
-        message: `Preparation required by ${patch.prepDeadline || order.prepDeadline} for ${order.customerName}.`.slice(0, 500),
+        message: `Preparation required by ${patch.prepDeadline || order.prepDeadline} (${order.deliveryTime}).`.slice(0, 500),
         orderId: order.id,
         orderNumber: order.orderNumber,
         isRead: false,
@@ -569,13 +722,24 @@ export async function updateOrderByOwner(
 export async function updateOrderByKitchen(
   order: Order,
   status: OrderStatus,
-  kitchenNotes: string
+  actor?: UserProfile
 ): Promise<void> {
+  if (
+    status === 'Ready for Pickup / Out for Delivery' &&
+    (order.tasksCount ?? 0) > 0
+  ) {
+    if ((order.tasksCompletedCount ?? 0) < (order.tasksCount ?? 0)) {
+      throw new Error('Complete all required preparation tasks before marking this order Ready.');
+    }
+    if (!order.finalQualityCheck?.passed) {
+      throw new Error('Complete the Final Quality Check before marking this order Ready.');
+    }
+  }
+
   const ref = doc(db, 'orders', order.id);
   try {
     await updateDoc(ref, {
       status,
-      kitchenNotes: kitchenNotes.slice(0, 600),
       updatedAt: serverTimestamp(),
     });
 
@@ -595,18 +759,39 @@ export async function updateOrderByKitchen(
     });
 
     const ownerKey = `owner_update_${order.id}_${slug}`;
+    const actorName = actor?.name || order.assignedStaffName || 'Kitchen';
     await setDoc(doc(db, 'notifications', ownerKey), {
       recipientUid: OWNER_INBOX_UID,
       recipientRole: 'owner',
       type: 'order_status',
       title: `Kitchen updated ${order.orderNumber}: ${status}`.slice(0, 160),
-      message: `${order.assignedStaffName || 'Kitchen'} moved ${order.customerName}'s order to ${status}.`.slice(0, 500),
+      message: `${actorName} moved ${order.customerName}'s order to ${status}.`.slice(0, 500),
       orderId: order.id,
       orderNumber: order.orderNumber,
       isRead: false,
       dedupeKey: ownerKey,
       createdAt: serverTimestamp(),
     });
+
+    if (actor) {
+      const logId = makeSafeId('audit');
+      await setDoc(doc(db, 'productionAuditLogs', logId), {
+        type: 'order_status_updated',
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        branch: order.branch || '',
+        staffSlotId: actor.staffSlotId || '',
+        actorUid: actor.uid,
+        actorEmployeeId: actor.currentEmployeeId || actor.uid,
+        actorName: actor.name.slice(0, 100),
+        actorRole: actor.role,
+        targetUid: '',
+        targetEmployeeId: '',
+        targetName: '',
+        summary: `${actor.name} updated ${order.orderNumber} status to "${status}".`.slice(0, 400),
+        createdAt: serverTimestamp(),
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
   }

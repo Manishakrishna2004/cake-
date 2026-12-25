@@ -39,14 +39,32 @@ service cloud.firestore {
       );
     }
 
+    function callerUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
     function isKitchenRoleDoc() {
       return isVerifiedUser() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'kitchen';
+        callerUserDoc().role == 'kitchen' &&
+        (!('employmentStatus' in callerUserDoc()) || callerUserDoc().employmentStatus != 'Inactive') &&
+        (!('sessionValidAfter' in callerUserDoc()) || request.auth.token.auth_time >= callerUserDoc().sessionValidAfter);
     }
 
     function isKitchenStaff() {
       return isOwner() || isKitchenRoleDoc();
+    }
+
+    function callerBranch() {
+      return (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        'branch' in callerUserDoc() &&
+        callerUserDoc().branch is string)
+        ? callerUserDoc().branch
+        : '';
+    }
+
+    function isValidBranchValue(val) {
+      return val in ['', 'Nallur', 'Pooluvapatti', 'Sathya Colony'];
     }
 
     function isOptionalString(data, field, maxLen) {
@@ -55,6 +73,10 @@ service cloud.firestore {
 
     function isOptionalNumber(data, field, minVal, maxVal) {
       return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
     }
 
     function isOptionalStringList(data, field, maxLen) {
@@ -112,6 +134,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uid', 'name', 'email', 'phone', 'role',
+          'branch', 'employmentStatus', 'currentEmployeeId', 'staffSlotId',
+          'sessionValidAfter', 'mustChangePassword', 'joinedAt', 'accessRevokedAt',
           'notifyNewProducts', 'notifyOrderUpdates', 'notifyReminders',
           'createdAt', 'updatedAt'
         ]) &&
@@ -120,6 +144,14 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         isOptionalString(data, 'phone', 32) &&
         data.role in ['customer', 'kitchen', 'owner'] &&
+        (!('branch' in data) || isValidBranchValue(data.branch)) &&
+        (!('employmentStatus' in data) || data.employmentStatus in ['Active', 'Leaving', 'Inactive']) &&
+        isOptionalString(data, 'currentEmployeeId', 128) &&
+        isOptionalString(data, 'staffSlotId', 128) &&
+        isOptionalNumber(data, 'sessionValidAfter', 0, 9999999999) &&
+        isOptionalBool(data, 'mustChangePassword') &&
+        (!('joinedAt' in data) || data.joinedAt is timestamp) &&
+        (!('accessRevokedAt' in data) || data.accessRevokedAt is timestamp) &&
         data.notifyNewProducts is bool &&
         data.notifyOrderUpdates is bool &&
         data.notifyReminders is bool &&
@@ -156,16 +188,33 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'email', 'phone', 'specialty', 'shift',
-          'status', 'linkedUid', 'createdAt', 'updatedAt'
+          'name', 'email', 'slotEmail', 'phone', 'branch', 'specialty',
+          'skills', 'experienceYears', 'tierCakeExperience',
+          'completedOrdersCount', 'maxActiveOrders', 'shift', 'status',
+          'employmentStatus', 'currentEmployeeId', 'linkedUid',
+          'joinedAt', 'sessionValidAfter', 'mustChangePassword',
+          'passwordResetSentAt', 'createdAt', 'updatedAt'
         ]) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'slotEmail', 160) &&
         isOptionalString(data, 'phone', 32) &&
+        (!('branch' in data) || isValidBranchValue(data.branch)) &&
         data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 100 &&
+        isOptionalStringList(data, 'skills', 15) &&
+        isOptionalNumber(data, 'experienceYears', 0, 60) &&
+        isOptionalBool(data, 'tierCakeExperience') &&
+        isOptionalNumber(data, 'completedOrdersCount', 0, 100000) &&
+        isOptionalNumber(data, 'maxActiveOrders', 1, 50) &&
         data.shift is string && data.shift.size() >= 2 && data.shift.size() <= 60 &&
         data.status in ['active', 'off_duty'] &&
+        (!('employmentStatus' in data) || data.employmentStatus in ['Active', 'Leaving', 'Inactive']) &&
+        isOptionalString(data, 'currentEmployeeId', 128) &&
         isOptionalString(data, 'linkedUid', 128) &&
+        (!('joinedAt' in data) || data.joinedAt is timestamp) &&
+        isOptionalNumber(data, 'sessionValidAfter', 0, 9999999999) &&
+        isOptionalBool(data, 'mustChangePassword') &&
+        (!('passwordResetSentAt' in data) || data.passwordResetSentAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -184,9 +233,13 @@ service cloud.firestore {
           'customerPhone', 'orderType', 'items', 'customCake',
           'fulfillmentType', 'deliveryAddress', 'deliveryDate',
           'deliveryTime', 'prepDeadline', 'subtotal', 'deliveryFee',
-          'total', 'paymentMethod', 'paymentStatus', 'status',
-          'assignedStaffId', 'assignedStaffName', 'kitchenNotes',
-          'reminderSentTwoDays', 'createdAt', 'updatedAt'
+          'total', 'paymentMethod', 'paymentStatus',
+          'razorpayOrderId', 'razorpayPaymentId', 'paymentMode',
+          'status', 'assignedStaffId', 'assignedStaffUid', 'assignedStaffName',
+          'branch', 'assignmentMethod', 'assignedByUid', 'assignedByName', 'assignedAt',
+          'staffRequired', 'teamOpenForVolunteers', 'assignedStaffUids', 'assignedMembers',
+          'tasksCount', 'tasksCompletedCount', 'finalQualityCheck', 'helpRequested', 'teamClosedAtMs',
+          'kitchenNotes', 'reminderSentTwoDays', 'createdAt', 'updatedAt'
         ]) &&
         data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 32 &&
         data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
@@ -204,21 +257,42 @@ service cloud.firestore {
         data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000 &&
         data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 10000 &&
         data.total is number && data.total >= 0 && data.total <= 510000 &&
-        data.paymentMethod in ['cash_on_delivery', 'pay_on_pickup', 'card_confirmed'] &&
-        data.paymentStatus in ['pending', 'paid', 'refunded'] &&
+        data.paymentMethod in ['cash_on_delivery', 'pay_on_pickup', 'card_confirmed', 'online_razorpay_test'] &&
+        data.paymentStatus in ['pending', 'paid', 'failed', 'refunded'] &&
+        isOptionalString(data, 'razorpayOrderId', 80) &&
+        isOptionalString(data, 'razorpayPaymentId', 80) &&
+        (!('paymentMode' in data) || data.paymentMode == 'test') &&
         data.status in [
           'Order Received',
           'Confirmed',
+          'Order Confirmed',
           'Preparation Started',
+          'Preparing',
           'In Progress',
           'Preparation Completed',
           'Ready for Pickup / Delivery',
+          'Ready for Pickup / Out for Delivery',
           'Out for Delivery',
           'Completed',
           'Rejected'
         ] &&
         data.assignedStaffId is string && data.assignedStaffId.size() <= 128 &&
+        isOptionalString(data, 'assignedStaffUid', 128) &&
         data.assignedStaffName is string && data.assignedStaffName.size() <= 100 &&
+        (!('branch' in data) || isValidBranchValue(data.branch)) &&
+        (!('assignmentMethod' in data) || data.assignmentMethod in ['owner_assigned', 'staff_self_selection']) &&
+        isOptionalString(data, 'assignedByUid', 128) &&
+        isOptionalString(data, 'assignedByName', 100) &&
+        (!('assignedAt' in data) || data.assignedAt is timestamp) &&
+        isOptionalNumber(data, 'staffRequired', 1, 15) &&
+        isOptionalBool(data, 'teamOpenForVolunteers') &&
+        (!('assignedStaffUids' in data) || (data.assignedStaffUids is list && data.assignedStaffUids.size() <= 15)) &&
+        (!('assignedMembers' in data) || (data.assignedMembers is list && data.assignedMembers.size() <= 15)) &&
+        isOptionalNumber(data, 'tasksCount', 0, 100) &&
+        isOptionalNumber(data, 'tasksCompletedCount', 0, 100) &&
+        (!('finalQualityCheck' in data) || (data.finalQualityCheck is map && data.finalQualityCheck.keys().size() <= 8)) &&
+        (!('helpRequested' in data) || (data.helpRequested is map && data.helpRequested.keys().size() <= 8)) &&
+        isOptionalNumber(data, 'teamClosedAtMs', 0, 9999999999999) &&
         data.kitchenNotes is string && data.kitchenNotes.size() <= 600 &&
         data.reminderSentTwoDays is bool &&
         data.createdAt is timestamp &&
@@ -247,7 +321,7 @@ service cloud.firestore {
         ]) &&
         data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
         data.recipientRole in ['customer', 'kitchen', 'owner'] &&
-        data.type in ['new_product', 'order_status', 'new_order', 'deadline_reminder', 'overdue_alert'] &&
+        data.type in ['new_product', 'order_status', 'new_order', 'deadline_reminder', 'overdue_alert', 'team_open', 'team_filled', 'help_requested'] &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
         isOptionalString(data, 'productId', 128) &&
@@ -344,17 +418,27 @@ service cloud.firestore {
           (
             isOwner() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'phone', 'role', 'notifyNewProducts',
-              'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
+              'name', 'phone', 'role', 'branch', 'employmentStatus',
+              'currentEmployeeId', 'staffSlotId', 'sessionValidAfter',
+              'mustChangePassword', 'joinedAt', 'accessRevokedAt',
+              'notifyNewProducts', 'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
             ])
           ) ||
           (
             request.auth.uid == uid &&
             incoming().role == existing().role &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'phone', 'notifyNewProducts',
-              'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
-            ])
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'phone', 'notifyNewProducts',
+                'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
+              ]) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'mustChangePassword', 'updatedAt'
+                ]) &&
+                incoming().mustChangePassword == false
+              )
+            )
           )
         );
 
@@ -389,8 +473,12 @@ service cloud.firestore {
     }
 
     match /kitchenStaff/{staffId} {
-      allow get: if isValidId(staffId) && isVerifiedUser() && (isOwner() || isKitchenStaff());
-      allow list: if isVerifiedUser() && (isOwner() || isKitchenStaff());
+      allow get: if isValidId(staffId) && isVerifiedUser() && (
+        isOwner() || (isKitchenRoleDoc() && existing().linkedUid == request.auth.uid)
+      );
+      allow list: if isVerifiedUser() && (
+        isOwner() || (isKitchenRoleDoc() && resource.data.linkedUid == request.auth.uid)
+      );
 
       allow create: if isValidId(staffId) &&
         isOwner() &&
@@ -404,32 +492,64 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'email', 'phone', 'specialty', 'shift',
-          'status', 'linkedUid', 'updatedAt'
+          'name', 'email', 'slotEmail', 'phone', 'branch', 'specialty',
+          'skills', 'experienceYears', 'tierCakeExperience',
+          'completedOrdersCount', 'maxActiveOrders', 'shift', 'status',
+          'employmentStatus', 'currentEmployeeId', 'linkedUid',
+          'joinedAt', 'sessionValidAfter', 'mustChangePassword',
+          'passwordResetSentAt', 'updatedAt'
         ]);
 
       allow delete: if isValidId(staffId) && isOwner();
     }
 
+    function isAssignedToOrderData(ordData) {
+      return ordData.assignedStaffUid == request.auth.uid ||
+        ('assignedStaffUids' in ordData && request.auth.uid in ordData.assignedStaffUids);
+    }
+
+    function isOpenForCallerBranch(ordData) {
+      return ordData.assignmentMethod == 'staff_self_selection' &&
+        ordData.teamOpenForVolunteers == true &&
+        'branch' in ordData &&
+        ordData.branch != '' &&
+        ordData.branch == callerBranch();
+    }
+
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && isVerifiedUser() && (
         isOwner() ||
-        isKitchenStaff() ||
-        existing().customerId == request.auth.uid
+        existing().customerId == request.auth.uid ||
+        (isKitchenRoleDoc() && (
+          isAssignedToOrderData(existing()) ||
+          isOpenForCallerBranch(existing())
+        ))
       );
 
       allow list: if isVerifiedUser() && (
         isOwner() ||
-        isKitchenStaff() ||
-        resource.data.customerId == request.auth.uid
+        resource.data.customerId == request.auth.uid ||
+        (isKitchenRoleDoc() && (
+          resource.data.assignedStaffUid == request.auth.uid ||
+          ('assignedStaffUids' in resource.data && request.auth.uid in resource.data.assignedStaffUids) ||
+          (
+            resource.data.assignmentMethod == 'staff_self_selection' &&
+            resource.data.teamOpenForVolunteers == true &&
+            resource.data.branch == callerBranch() &&
+            callerBranch() != ''
+          )
+        ))
       );
 
       allow create: if isValidId(orderId) &&
         isVerifiedUser() &&
         isValidOrder(incoming()) &&
         incoming().customerId == request.auth.uid &&
+        incoming().paymentStatus == 'pending' &&
         incoming().status == 'Order Received' &&
         incoming().assignedStaffId == '' &&
+        (!('assignedStaffUid' in incoming()) || incoming().assignedStaffUid == '') &&
+        (!('assignedStaffUids' in incoming()) || incoming().assignedStaffUids.size() == 0) &&
         incoming().reminderSentTwoDays == false &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -445,29 +565,196 @@ service cloud.firestore {
           (
             isOwner() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'assignedStaffId', 'assignedStaffName', 'prepDeadline',
-              'kitchenNotes', 'paymentStatus', 'reminderSentTwoDays',
+              'status', 'assignedStaffId', 'assignedStaffUid', 'assignedStaffName',
+              'branch', 'assignmentMethod', 'assignedByUid', 'assignedByName', 'assignedAt',
+              'staffRequired', 'teamOpenForVolunteers', 'assignedStaffUids', 'assignedMembers',
+              'tasksCount', 'tasksCompletedCount', 'finalQualityCheck', 'helpRequested', 'teamClosedAtMs',
+              'prepDeadline', 'kitchenNotes', 'paymentStatus', 'reminderSentTwoDays',
               'customCake', 'subtotal', 'total', 'updatedAt'
             ])
           ) ||
           (
-            isKitchenStaff() &&
+            isKitchenRoleDoc() &&
+            isAssignedToOrderData(existing()) &&
             !(existing().status in ['Completed', 'Rejected']) &&
             incoming().status in [
-              'Order Received',
-              'Confirmed',
-              'Preparation Started',
-              'In Progress',
+              'Order Confirmed',
+              'Preparing',
               'Preparation Completed',
-              'Ready for Pickup / Delivery'
+              'Ready for Pickup / Out for Delivery'
             ] &&
+            (
+              incoming().status != 'Ready for Pickup / Out for Delivery' ||
+              !('tasksCount' in existing()) ||
+              existing().tasksCount == 0 ||
+              (
+                ('tasksCompletedCount' in existing()) &&
+                existing().tasksCompletedCount >= existing().tasksCount &&
+                ('finalQualityCheck' in existing()) &&
+                existing().finalQualityCheck.passed == true
+              )
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'kitchenNotes', 'reminderSentTwoDays', 'updatedAt'
+              'status', 'updatedAt'
             ])
+          ) ||
+          (
+            isKitchenRoleDoc() &&
+            isOpenForCallerBranch(existing()) &&
+            ('assignedStaffUids' in existing()) &&
+            ('staffRequired' in existing()) &&
+            !(request.auth.uid in existing().assignedStaffUids) &&
+            incoming().assignedStaffUids.size() == existing().assignedStaffUids.size() + 1 &&
+            incoming().assignedStaffUids.size() <= existing().staffRequired &&
+            request.auth.uid in incoming().assignedStaffUids &&
+            incoming().assignedStaffUids.hasAll(existing().assignedStaffUids) &&
+            incoming().assignedMembers.size() == incoming().assignedStaffUids.size() &&
+            incoming().teamOpenForVolunteers == (incoming().assignedStaffUids.size() < existing().staffRequired) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'assignedStaffUids', 'assignedMembers', 'teamOpenForVolunteers', 'teamClosedAtMs', 'updatedAt'
+            ])
+          ) ||
+          (
+            isKitchenRoleDoc() &&
+            isAssignedToOrderData(existing()) &&
+            !(existing().status in ['Completed', 'Rejected']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'helpRequested', 'tasksCount', 'tasksCompletedCount', 'finalQualityCheck', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().customerId == request.auth.uid &&
+            existing().paymentMethod == 'online_razorpay_test' &&
+            existing().paymentStatus in ['pending', 'failed'] &&
+            incoming().paymentStatus in ['pending', 'paid', 'failed'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'razorpayOrderId', 'razorpayPaymentId', 'paymentMode', 'updatedAt'
+            ]) &&
+            (
+              incoming().paymentStatus != 'paid' || (
+                'razorpayOrderId' in incoming() &&
+                incoming().razorpayOrderId is string &&
+                incoming().razorpayOrderId.matches('^order_[a-zA-Z0-9]+$') &&
+                'razorpayPaymentId' in incoming() &&
+                incoming().razorpayPaymentId is string &&
+                incoming().razorpayPaymentId.matches('^pay_[a-zA-Z0-9]+$') &&
+                'paymentMode' in incoming() &&
+                incoming().paymentMode == 'test'
+              )
+            )
           )
         );
 
       allow delete: if isValidId(orderId) && isOwner();
+
+      match /tasks/{taskId} {
+        allow get, list: if isValidId(orderId) && isVerifiedUser() && (
+          isOwner() || (
+            isKitchenRoleDoc() &&
+            exists(/databases/$(database)/documents/orders/$(orderId)) &&
+            isAssignedToOrderData(get(/databases/$(database)/documents/orders/$(orderId)).data)
+          )
+        );
+
+        allow create: if isValidId(orderId) && isValidId(taskId) && isVerifiedUser() &&
+          incoming().orderId == orderId &&
+          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 160 &&
+          incoming().phase in ['Prep', 'Baking', 'Frosting', 'Decoration', 'Tier Assembly', 'Packaging', 'Quality Check'] &&
+          incoming().status in ['pending', 'in_progress', 'completed'] &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isOwner() || (
+              isKitchenRoleDoc() &&
+              exists(/databases/$(database)/documents/orders/$(orderId)) &&
+              isAssignedToOrderData(get(/databases/$(database)/documents/orders/$(orderId)).data)
+            )
+          );
+
+        allow update: if isValidId(orderId) && isValidId(taskId) && isVerifiedUser() &&
+          incoming().orderId == existing().orderId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdByEmployeeId == existing().createdByEmployeeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().status in ['pending', 'in_progress', 'completed'] &&
+          (
+            isOwner() || (
+              isKitchenRoleDoc() &&
+              exists(/databases/$(database)/documents/orders/$(orderId)) &&
+              isAssignedToOrderData(get(/databases/$(database)/documents/orders/$(orderId)).data)
+            )
+          );
+
+        allow delete: if isValidId(orderId) && isValidId(taskId) && isOwner();
+      }
+
+      match /comments/{commentId} {
+        allow get, list: if isValidId(orderId) && isVerifiedUser() && (
+          isOwner() || (
+            isKitchenRoleDoc() &&
+            exists(/databases/$(database)/documents/orders/$(orderId)) &&
+            (
+              isAssignedToOrderData(get(/databases/$(database)/documents/orders/$(orderId)).data) ||
+              isOpenForCallerBranch(get(/databases/$(database)/documents/orders/$(orderId)).data)
+            )
+          )
+        );
+
+        allow create: if isValidId(orderId) && isValidId(commentId) && isVerifiedUser() &&
+          incoming().orderId == orderId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 600 &&
+          incoming().createdAt == request.time &&
+          (
+            isOwner() || (
+              isKitchenRoleDoc() &&
+              exists(/databases/$(database)/documents/orders/$(orderId)) &&
+              (
+                isAssignedToOrderData(get(/databases/$(database)/documents/orders/$(orderId)).data) ||
+                isOpenForCallerBranch(get(/databases/$(database)/documents/orders/$(orderId)).data)
+              )
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /employeeHistory/{employmentId} {
+      allow get, list: if isOwner();
+      allow create: if isValidId(employmentId) &&
+        isOwner() &&
+        incoming().employmentId == employmentId &&
+        incoming().historyBackupConfirmed == true &&
+        incoming().replacedByOwnerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /productionAuditLogs/{logId} {
+      allow get, list: if isOwner();
+      allow create: if isValidId(logId) &&
+        isVerifiedUser() &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().summary is string && incoming().summary.size() >= 1 && incoming().summary.size() <= 400 &&
+        incoming().createdAt == request.time &&
+        (
+          isOwner() || (
+            isKitchenRoleDoc() &&
+            incoming().type in [
+              'staff_volunteered',
+              'team_filled',
+              'task_created',
+              'task_updated',
+              'quality_check',
+              'help_requested',
+              'order_status_updated'
+            ]
+          )
+        );
+      allow update, delete: if false;
     }
 
     match /productImages/{imageId} {
@@ -492,14 +779,12 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isVerifiedUser() && (
         existing().recipientUid == request.auth.uid ||
-        (isOwner() && existing().recipientRole == 'owner') ||
-        (isKitchenStaff() && existing().recipientRole == 'kitchen')
+        (isOwner() && existing().recipientRole == 'owner')
       );
 
       allow list: if isVerifiedUser() && (
         resource.data.recipientUid == request.auth.uid ||
-        (isOwner() && resource.data.recipientRole == 'owner') ||
-        (isKitchenStaff() && resource.data.recipientRole == 'kitchen')
+        (isOwner() && resource.data.recipientRole == 'owner')
       );
 
       allow create: if isValidId(notificationId) &&
@@ -509,8 +794,14 @@ service cloud.firestore {
         (
           isOwner() ||
           (
-            isKitchenStaff() &&
-            incoming().type in ['order_status', 'deadline_reminder', 'overdue_alert']
+            isKitchenRoleDoc() &&
+            incoming().type in ['order_status', 'team_filled', 'help_requested'] &&
+            'orderId' in incoming() &&
+            exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+            (
+              isAssignedToOrderData(get(/databases/$(database)/documents/orders/$(incoming().orderId)).data) ||
+              isOpenForCallerBranch(get(/databases/$(database)/documents/orders/$(incoming().orderId)).data)
+            )
           ) ||
           (
             incoming().type == 'new_order' &&
@@ -531,8 +822,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
         (
           existing().recipientUid == request.auth.uid ||
-          (isOwner() && existing().recipientRole == 'owner') ||
-          (isKitchenStaff() && existing().recipientRole == 'kitchen')
+          (isOwner() && existing().recipientRole == 'owner')
         );
 
       allow delete: if isValidId(notificationId) && isVerifiedUser() && (

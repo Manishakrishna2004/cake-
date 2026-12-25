@@ -280,6 +280,32 @@ export const CAKEPLUS_BRAND = {
         logo: 'https://cakeplus.in/wp-content/uploads/2025/12/Zomato.png',
       },
     ],
+    branches: [
+      {
+        id: 'nallur',
+        number: '01',
+        name: 'Nallur Branch',
+        address:
+          '48/100, Near KVB Bank, Kangayam Road, Nallur, Tiruppur – 641606, Tamil Nadu.',
+        photos: [] as string[],
+      },
+      {
+        id: 'pooluvapatti',
+        number: '02',
+        name: 'Pooluvapatti Branch',
+        address:
+          '8/2, Kanthapa Gounden Pudur Post, Near APS Academy School, Pitchampalayam Pudur, Pooluvapatti, Tiruppur – 641602, Tamil Nadu.',
+        photos: [] as string[],
+      },
+      {
+        id: 'sathya-colony',
+        number: '03',
+        name: 'Sathya Colony Branch',
+        address:
+          '1, Rajiv Nagar, Pirivu, Parappalayam, Uthukuli Road, Sathya Colony East, Tiruppur – 641607, Tamil Nadu.',
+        photos: [] as string[],
+      },
+    ],
     testimonials: [
       {
         name: 'Sowmiya',

@@ -1,8 +1,19 @@
-import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  Banknote,
+  CheckCircle2,
+  CreditCard,
+  Info,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
 import { CAKEPLUS_BRAND } from '../lib/cakeplusBrand';
 import { addDaysISO, formatCurrency } from '../lib/dateUtils';
-import { createOrder } from '../lib/firestoreService';
+import { createOrder, recordOrderPaymentResult } from '../lib/firestoreService';
+import { fetchRazorpayConfig, runRazorpayTestCheckout } from '../lib/razorpayClient';
 import type { Address, AppView, CartItem, UserProfile } from '../types/bakery';
 import { SafeImage } from './SafeImage';
 
@@ -33,30 +44,134 @@ export function CartView({
   const [phone, setPhone] = useState(userProfile?.phone ?? '');
   const [deliveryDate, setDeliveryDate] = useState(addDaysISO(2));
   const [deliveryTime, setDeliveryTime] = useState('11:00');
-  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'pay_on_pickup'>(
-    'cash_on_delivery'
-  );
+  const [paymentChoice, setPaymentChoice] = useState<'offline' | 'online_razorpay_test'>('offline');
+  const [razorpayReady, setRazorpayReady] = useState<boolean | null>(null);
+  const [razorpayConfigError, setRazorpayConfigError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmedOrder, setConfirmedOrder] = useState<{
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [pendingOnlineOrder, setPendingOnlineOrder] = useState<{
+    orderId: string;
     orderNumber: string;
     total: number;
     date: string;
   } | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<{
+    orderNumber: string;
+    total: number;
+    date: string;
+    paymentMethodLabel: string;
+    paymentId?: string;
+    paymentStatus: 'pending' | 'paid';
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchRazorpayConfig().then((cfg) => {
+      if (!active) return;
+      setRazorpayReady(cfg.configured);
+      setRazorpayConfigError(cfg.error ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const subtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const deliveryFee =
     cart.length > 0 && fulfillmentType === 'delivery' ? (subtotal >= 1000 ? 0 : 60) : 0;
   const total = subtotal + deliveryFee;
 
+  const handleOnlinePaymentAttempt = async (orderRef: {
+    orderId: string;
+    orderNumber: string;
+    total: number;
+    date: string;
+  }) => {
+    if (!userProfile) return;
+    setError(null);
+    setPaymentNotice(null);
+
+    const outcome = await runRazorpayTestCheckout({
+      appOrderId: orderRef.orderId,
+      orderNumber: orderRef.orderNumber,
+      amountRupees: orderRef.total,
+      customerName: userProfile.name,
+      customerEmail: userProfile.email,
+      customerPhone: phone.trim() || userProfile.phone || '',
+    });
+
+    if (outcome.outcome === 'paid') {
+      await recordOrderPaymentResult(orderRef.orderId, {
+        status: 'paid',
+        razorpayOrderId: outcome.razorpayOrderId,
+        razorpayPaymentId: outcome.razorpayPaymentId,
+        paymentMode: 'test',
+      });
+      setPendingOnlineOrder(null);
+      setConfirmedOrder({
+        orderNumber: orderRef.orderNumber,
+        total: orderRef.total,
+        date: orderRef.date,
+        paymentMethodLabel: 'Online Payment (Razorpay Test Mode)',
+        paymentId: outcome.razorpayPaymentId,
+        paymentStatus: 'paid',
+      });
+      onClearCart();
+      return;
+    }
+
+    if (outcome.outcome === 'cancelled') {
+      await recordOrderPaymentResult(orderRef.orderId, {
+        status: 'pending',
+        razorpayOrderId: outcome.razorpayOrderId,
+      });
+      setPendingOnlineOrder(orderRef);
+      setPaymentNotice(
+        `Payment was cancelled for Order #${orderRef.orderNumber}. Your order is saved as Payment Pending — you can retry payment anytime below or from Your Orders.`
+      );
+      return;
+    }
+
+    // Failed or unverified payment: never mark paid
+    await recordOrderPaymentResult(orderRef.orderId, {
+      status: 'failed',
+      razorpayOrderId: outcome.razorpayOrderId,
+    });
+    setPendingOnlineOrder(orderRef);
+    setError(
+      `Payment failed / unverified for Order #${orderRef.orderNumber}: ${outcome.reason} Your order has NOT been marked as paid.`
+    );
+  };
+
   const handleCheckout = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setPaymentNotice(null);
     if (!userProfile) {
       onNavigate('login');
       return;
     }
     if (cart.length === 0) return;
+
+    if (paymentChoice === 'online_razorpay_test' && !razorpayReady) {
+      setError(
+        razorpayConfigError ||
+          'Online payment is currently unavailable. Please choose Cash on Delivery or Pay on Pickup.'
+      );
+      return;
+    }
+
+    // Reuse an already-created unpaid order on retry to avoid duplicate orders.
+    if (paymentChoice === 'online_razorpay_test' && pendingOnlineOrder && pendingOnlineOrder.total === total) {
+      setSubmitting(true);
+      try {
+        await handleOnlinePaymentAttempt(pendingOnlineOrder);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     let resolvedAddress = `Cake Plus Pickup — ${CAKEPLUS_BRAND.address}`;
     if (fulfillmentType === 'delivery') {
@@ -73,7 +188,14 @@ export function CartView({
 
     setSubmitting(true);
     try {
-      const { orderNumber } = await createOrder({
+      const resolvedPaymentMethod =
+        paymentChoice === 'online_razorpay_test'
+          ? 'online_razorpay_test'
+          : fulfillmentType === 'pickup'
+            ? 'pay_on_pickup'
+            : 'cash_on_delivery';
+
+      const { orderId, orderNumber } = await createOrder({
         customerId: userProfile.uid,
         customerName: userProfile.name,
         customerEmail: userProfile.email,
@@ -96,10 +218,29 @@ export function CartView({
         subtotal,
         deliveryFee,
         total,
-        paymentMethod: fulfillmentType === 'pickup' ? 'pay_on_pickup' : paymentMethod,
+        paymentMethod: resolvedPaymentMethod,
+        paymentStatus: 'pending',
+        ...(resolvedPaymentMethod === 'online_razorpay_test' ? { paymentMode: 'test' as const } : {}),
+      });
+
+      if (resolvedPaymentMethod === 'online_razorpay_test') {
+        await handleOnlinePaymentAttempt({
+          orderId,
+          orderNumber,
+          total,
+          date: deliveryDate,
+        });
+        return;
+      }
+
+      setConfirmedOrder({
+        orderNumber,
+        total,
+        date: deliveryDate,
+        paymentMethodLabel:
+          resolvedPaymentMethod === 'pay_on_pickup' ? 'Pay on Pickup' : 'Cash on Delivery',
         paymentStatus: 'pending',
       });
-      setConfirmedOrder({ orderNumber, total, date: deliveryDate });
       onClearCart();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to place your order.');
@@ -113,9 +254,18 @@ export function CartView({
       <div className="max-w-2xl mx-auto px-4 py-16 text-center">
         <div className="bg-white border border-[#F4C4CF] rounded-3xl p-10">
           <CheckCircle2 className="w-12 h-12 text-[#E34F4D] mx-auto mb-4" />
-          <h1 className="font-display text-3xl text-[#303030] mb-2">Order confirmed!</h1>
-          <p className="font-mono text-sm text-[#4A4A4A] mb-4">
+          <h1 className="font-display text-3xl text-[#303030] mb-2">
+            {confirmedOrder.paymentStatus === 'paid'
+              ? 'Payment verified & order confirmed!'
+              : 'Order confirmed!'}
+          </h1>
+          <p className="font-mono text-sm text-[#4A4A4A] mb-2">
             Order #{confirmedOrder.orderNumber} · {formatCurrency(confirmedOrder.total)}
+          </p>
+          <p className="text-xs font-semibold text-[#2F5E4E] mb-4">
+            {confirmedOrder.paymentMethodLabel}
+            {confirmedOrder.paymentStatus === 'paid' ? ' · Verified Paid' : ' · Pay on Receipt'}
+            {confirmedOrder.paymentId ? ` · Ref: ${confirmedOrder.paymentId}` : ''}
           </p>
           <p className="text-sm text-[#4A4A4A] leading-relaxed mb-8">
             Scheduled for <span className="font-semibold text-[#303030]">{confirmedOrder.date}</span>.
@@ -242,18 +392,23 @@ export function CartView({
           <h2 className="font-display text-xl text-[#303030]">Order Details</h2>
 
           {error && (
-            <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
-              {error}
+            <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {paymentNotice && (
+            <div className="p-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs text-[#92400E] flex items-start gap-2">
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{paymentNotice}</span>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-1 p-1 bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl">
             <button
               type="button"
-              onClick={() => {
-                setFulfillmentType('delivery');
-                setPaymentMethod('cash_on_delivery');
-              }}
+              onClick={() => setFulfillmentType('delivery')}
               className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 fulfillmentType === 'delivery'
                   ? 'bg-[#E34F4D] text-white'
@@ -264,10 +419,7 @@ export function CartView({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setFulfillmentType('pickup');
-                setPaymentMethod('pay_on_pickup');
-              }}
+              onClick={() => setFulfillmentType('pickup')}
               className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 fulfillmentType === 'pickup'
                   ? 'bg-[#E34F4D] text-white'
@@ -341,6 +493,61 @@ export function CartView({
             className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
           />
 
+          <div className="space-y-2.5 pt-2">
+            <p className="text-xs font-semibold text-[#303030]">Payment Method</p>
+            <button
+              type="button"
+              onClick={() => setPaymentChoice('offline')}
+              className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                paymentChoice === 'offline'
+                  ? 'border-[#E34F4D] bg-[#FFF7F8]'
+                  : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
+              }`}
+            >
+              <Banknote className="w-4 h-4 text-[#E34F4D] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#303030]">
+                  {fulfillmentType === 'pickup' ? 'Pay on Pickup' : 'Cash on Delivery'}
+                </p>
+                <p className="text-[11px] text-[#6E6E6E]">Pay at the bakery or upon delivery</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPaymentChoice('online_razorpay_test')}
+              className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                paymentChoice === 'online_razorpay_test'
+                  ? 'border-[#E34F4D] bg-[#FFF7F8]'
+                  : 'border-[#F4C4CF] bg-white hover:border-[#E34F4D]'
+              }`}
+            >
+              <CreditCard className="w-4 h-4 text-[#E34F4D] shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#303030]">Online Payment (Razorpay)</p>
+                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#6E6E6E] bg-[#FFF7F8] border border-[#F4C4CF] px-1.5 py-0.5 rounded">
+                    {razorpayReady ? 'Test Mode' : 'Unavailable'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#6E6E6E]">
+                  {razorpayReady
+                    ? 'UPI, cards & netbanking — simulated test flow only'
+                    : 'Online payment is currently unavailable.'}
+                </p>
+              </div>
+            </button>
+
+            {paymentChoice === 'online_razorpay_test' && razorpayReady === false && (
+              <div className="p-3 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] text-xs text-[#4A4A4A] leading-relaxed">
+                <strong className="text-[#303030]">Online payment is currently unavailable.</strong>{' '}
+                Please choose{' '}
+                <strong>{fulfillmentType === 'pickup' ? 'Pay on Pickup' : 'Cash on Delivery'}</strong>{' '}
+                to complete your order.
+              </div>
+            )}
+          </div>
+
           <div className="border-t border-[#FFDBE2] pt-4 space-y-2 text-sm">
             <div className="flex justify-between text-[#4A4A4A]">
               <span>Subtotal</span>
@@ -360,15 +567,31 @@ export function CartView({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (paymentChoice === 'online_razorpay_test' && razorpayReady === false)}
             className="w-full py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] transition-colors cursor-pointer disabled:opacity-60"
           >
             {userProfile
               ? submitting
-                ? 'Placing Order...'
-                : `Place Order · ${formatCurrency(total)}`
+                ? paymentChoice === 'online_razorpay_test'
+                  ? 'Opening Razorpay Test Checkout...'
+                  : 'Placing Order...'
+                : paymentChoice === 'online_razorpay_test'
+                  ? pendingOnlineOrder && pendingOnlineOrder.total === total
+                    ? `Retry Online Payment (Test) · ${formatCurrency(total)}`
+                    : `Pay Online (Test Mode) · ${formatCurrency(total)}`
+                  : `Place Order · ${formatCurrency(total)}`
               : 'Log In to Checkout'}
           </button>
+
+          {pendingOnlineOrder && (
+            <button
+              type="button"
+              onClick={() => onNavigate('orders')}
+              className="w-full py-2 text-xs font-semibold text-[#E34F4D] hover:underline cursor-pointer"
+            >
+              View Saved Order #{pendingOnlineOrder.orderNumber} in Your Orders
+            </button>
+          )}
         </form>
       </div>
     </div>

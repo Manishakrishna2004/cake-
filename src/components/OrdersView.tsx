@@ -1,6 +1,9 @@
-import { Package } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CreditCard, Package } from 'lucide-react';
 import { CUSTOMER_TRACKING_STEPS, type AppView, type Order } from '../types/bakery';
 import { formatCurrency, formatShortDate, formatTimestamp } from '../lib/dateUtils';
+import { recordOrderPaymentResult } from '../lib/firestoreService';
+import { fetchRazorpayConfig, runRazorpayTestCheckout } from '../lib/razorpayClient';
 import { SafeImage } from './SafeImage';
 
 interface OrdersViewProps {
@@ -9,6 +12,82 @@ interface OrdersViewProps {
 }
 
 export function OrdersView({ orders, onNavigate }: OrdersViewProps) {
+  const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
+  const [razorpayReady, setRazorpayReady] = useState<boolean | null>(null);
+  const [paymentMessage, setPaymentMessage] = useState<{
+    orderId: string;
+    tone: 'error' | 'warn' | 'ok';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchRazorpayConfig().then((cfg) => {
+      if (active) setRazorpayReady(cfg.configured);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleRetryPayment = async (order: Order) => {
+    if (!razorpayReady) {
+      setPaymentMessage({
+        orderId: order.id,
+        tone: 'warn',
+        text: 'Online payment is currently unavailable.',
+      });
+      return;
+    }
+    setPayingOrderId(order.id);
+    setPaymentMessage(null);
+    try {
+      const outcome = await runRazorpayTestCheckout({
+        appOrderId: order.id,
+        orderNumber: order.orderNumber,
+        amountRupees: order.total,
+        customerName: order.customerName,
+        customerEmail: order.customerEmail,
+        customerPhone: order.customerPhone,
+      });
+
+      if (outcome.outcome === 'paid') {
+        await recordOrderPaymentResult(order.id, {
+          status: 'paid',
+          razorpayOrderId: outcome.razorpayOrderId,
+          razorpayPaymentId: outcome.razorpayPaymentId,
+          paymentMode: 'test',
+        });
+        setPaymentMessage({
+          orderId: order.id,
+          tone: 'ok',
+          text: `Payment verified in Test Mode (Ref: ${outcome.razorpayPaymentId}).`,
+        });
+      } else if (outcome.outcome === 'cancelled') {
+        await recordOrderPaymentResult(order.id, {
+          status: 'pending',
+          razorpayOrderId: outcome.razorpayOrderId,
+        });
+        setPaymentMessage({
+          orderId: order.id,
+          tone: 'warn',
+          text: 'Payment cancelled. Order remains Payment Pending.',
+        });
+      } else {
+        await recordOrderPaymentResult(order.id, {
+          status: 'failed',
+          razorpayOrderId: outcome.razorpayOrderId,
+        });
+        setPaymentMessage({
+          orderId: order.id,
+          tone: 'error',
+          text: `Payment failed: ${outcome.reason}`,
+        });
+      }
+    } finally {
+      setPayingOrderId(null);
+    }
+  };
   if (orders.length === 0) {
     return (
       <div className="max-w-xl mx-auto px-4 py-20 text-center">
@@ -44,13 +123,17 @@ export function OrdersView({ orders, onNavigate }: OrdersViewProps) {
       <div className="space-y-5">
         {orders.map((order) => {
           const isRejected = order.status === 'Rejected';
-          const mappedIdx = CUSTOMER_TRACKING_STEPS.findIndex((s) => s === order.status);
-          const activeStepIdx =
-            order.status === 'Preparation Completed'
-              ? 3
-              : mappedIdx >= 0
-                ? mappedIdx
-                : 0;
+          const normalizedStatus =
+            order.status === 'Confirmed'
+              ? 'Order Confirmed'
+              : order.status === 'Preparation Started' || order.status === 'In Progress'
+                ? 'Preparing'
+                : order.status === 'Ready for Pickup / Delivery' ||
+                    order.status === 'Out for Delivery'
+                  ? 'Ready for Pickup / Out for Delivery'
+                  : order.status;
+          const mappedIdx = CUSTOMER_TRACKING_STEPS.findIndex((s) => s === normalizedStatus);
+          const activeStepIdx = mappedIdx >= 0 ? mappedIdx : 0;
 
           return (
             <article
@@ -85,8 +168,73 @@ export function OrdersView({ orders, onNavigate }: OrdersViewProps) {
                       {formatCurrency(order.total)}
                     </p>
                   )}
+                  <p
+                    className={`text-[11px] font-semibold mt-0.5 ${
+                      order.paymentStatus === 'paid'
+                        ? 'text-[#2F5E4E]'
+                        : order.paymentStatus === 'failed'
+                          ? 'text-[#B91C1C]'
+                          : 'text-[#6E6E6E]'
+                    }`}
+                  >
+                    {order.paymentMethod === 'online_razorpay_test'
+                      ? order.paymentStatus === 'paid'
+                        ? `Paid (Razorpay Test)`
+                        : order.paymentStatus === 'failed'
+                          ? 'Online Payment Failed'
+                          : 'Online Payment Pending'
+                      : order.paymentMethod === 'pay_on_pickup'
+                        ? 'Pay on Pickup'
+                        : 'Cash on Delivery'}
+                  </p>
+                  {order.razorpayPaymentId && (
+                    <p className="font-mono text-[10px] text-[#6E6E6E]">
+                      Ref: {order.razorpayPaymentId}
+                    </p>
+                  )}
                 </div>
               </div>
+
+              {paymentMessage && paymentMessage.orderId === order.id && (
+                <p
+                  className={`text-xs rounded-lg px-3.5 py-2 border ${
+                    paymentMessage.tone === 'ok'
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#2F5E4E]'
+                      : paymentMessage.tone === 'warn'
+                        ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                        : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                  }`}
+                >
+                  {paymentMessage.text}
+                </p>
+              )}
+
+              {!isRejected &&
+                order.paymentMethod === 'online_razorpay_test' &&
+                (order.paymentStatus === 'pending' || order.paymentStatus === 'failed') &&
+                order.total > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl px-4 py-3">
+                    <p className="text-xs text-[#4A4A4A]">
+                      {razorpayReady === false
+                        ? 'Online payment is currently unavailable.'
+                        : order.paymentStatus === 'failed'
+                          ? 'Your previous online test payment did not complete. Retry below.'
+                          : 'Complete your Razorpay Test Mode payment to verify this order.'}
+                    </p>
+                    <button
+                      disabled={payingOrderId === order.id || razorpayReady === false}
+                      onClick={() => void handleRetryPayment(order)}
+                      className="px-4 py-2 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      {razorpayReady === false
+                        ? 'Currently Unavailable'
+                        : payingOrderId === order.id
+                          ? 'Opening Checkout...'
+                          : 'Retry Payment (Test Mode)'}
+                    </button>
+                  </div>
+                )}
 
               {/* Status progress bar */}
               {!isRejected ? (
