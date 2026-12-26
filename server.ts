@@ -687,6 +687,157 @@ app.post('/api/staff/prepare-replacement', async (req: Request, res: Response) =
   });
 });
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getBranchDisplayLabel(branch: string): string {
+  if (branch === 'Sathya Colony') return 'Sathya Colony East';
+  return branch;
+}
+
+function resolvePublicBaseUrl(req: Request): string {
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/.*)?$/.test(envUrl)) {
+    return envUrl;
+  }
+  const host = (req.get('host') || '').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d+)?$/.test(host) ? host : `localhost:${PORT}`;
+  const proto = req.protocol === 'https' ? 'https' : 'http';
+  return `${proto}://${safeHost}`;
+}
+
+// Owner-only endpoint to create a single-use expiring Kitchen Staff invitation token
+// Only the SHA-256 token hash is returned for Firestore storage; passwords are never handled here.
+app.post('/api/staff/send-invitation', async (req: Request, res: Response) => {
+  const caller = await verifyFirebaseBearerToken(req);
+  if (!caller) {
+    res.status(401).json({ error: 'Authentication required. Please sign in as Cake+ Owner.' });
+    return;
+  }
+
+  const ownerAllowed = await isVerifiedOwnerCaller(req, caller);
+  if (!ownerAllowed) {
+    res.status(403).json({ error: 'Only the Cake+ Owner can invite Kitchen Staff.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const branch = typeof body.branch === 'string' ? body.branch.trim() : '';
+  const jobRole = typeof body.jobRole === 'string' ? body.jobRole.trim() : '';
+
+  if (name.length < 2 || name.length > 100) {
+    res.status(400).json({ error: 'Please provide a full name between 2 and 100 characters.' });
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) {
+    res.status(400).json({ error: 'Please provide a valid personal email address.' });
+    return;
+  }
+  if (phone && (phone.length < 7 || phone.length > 32)) {
+    res.status(400).json({ error: 'Please provide a valid phone number.' });
+    return;
+  }
+  if (!['Nallur', 'Pooluvapatti', 'Sathya Colony'].includes(branch)) {
+    res.status(400).json({ error: 'Please select a valid Cake+ branch.' });
+    return;
+  }
+  if (jobRole.length < 2 || jobRole.length > 100) {
+    res.status(400).json({ error: 'Please specify a job role or designation.' });
+    return;
+  }
+
+  // Generate 256-bit random token and store only its SHA-256 digest in Firestore
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const expiresAtMs = Date.now() + 72 * 60 * 60 * 1000; // 72 hours
+  const expiresAtIso = new Date(expiresAtMs).toISOString();
+  const baseUrl = resolvePublicBaseUrl(req);
+  const activationUrl = `${baseUrl}/#activate-staff?token=${encodeURIComponent(rawToken)}`;
+  const branchLabel = getBranchDisplayLabel(branch);
+
+  const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+  const emailFrom = (process.env.EMAIL_FROM || '').trim();
+  let emailSent = false;
+  let emailWarning: string | undefined;
+
+  if (resendApiKey && emailFrom) {
+    try {
+      const safeName = escapeHtml(name);
+      const safeBranch = escapeHtml(branchLabel);
+      const safeRole = escapeHtml(jobRole);
+      const safeUrl = escapeHtml(activationUrl);
+      const html = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; background: #FFF7F8; padding: 28px; border-radius: 20px; border: 1px solid #F4C4CF; color: #303030;">
+          <h2 style="margin: 0 0 8px; color: #E34F4D; font-size: 24px;">Welcome to Cake+!</h2>
+          <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6;">
+            Hello ${safeName}, you have been invited to join the Cake+ Kitchen team as <strong>${safeRole}</strong> at our <strong>${safeBranch}</strong> branch.
+          </p>
+          <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.6;">
+            Use the button below to activate your account and privately create your own password. This invitation link works once and expires in 72 hours.
+          </p>
+          <a href="${safeUrl}" style="display: inline-block; background: #E34F4D; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 999px;">
+            Activate Staff Account
+          </a>
+          <p style="margin: 22px 0 0; font-size: 12px; color: #666;">
+            If you were not expecting this invitation, you can safely ignore this email.
+          </p>
+        </div>
+      `;
+      const text = [
+        `Hello ${name},`,
+        '',
+        `You have been invited to join Cake+ as ${jobRole} at our ${branchLabel} branch.`,
+        `Activate your account and create your own password using this single-use link (expires in 72 hours):`,
+        activationUrl,
+        '',
+        'If you were not expecting this invitation, you can safely ignore this email.',
+      ].join('\n');
+
+      const mailResp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: emailFrom,
+          to: [email],
+          subject: `Activate your Cake+ Kitchen Staff account (${branchLabel})`,
+          html,
+          text,
+        }),
+      });
+      if (mailResp.ok) {
+        emailSent = true;
+      } else {
+        emailWarning = 'Invitation created, but the email provider rejected the delivery. Share the one-time activation link manually or verify RESEND_API_KEY and EMAIL_FROM.';
+      }
+    } catch {
+      emailWarning = 'Invitation created, but the email service could not be reached. Share the one-time activation link manually.';
+    }
+  } else {
+    emailWarning = 'Automatic email delivery is not configured yet (set RESEND_API_KEY and EMAIL_FROM). Share the single-use activation link below directly with the staff member.';
+  }
+
+  res.status(201).json({
+    tokenHash,
+    activationUrl,
+    expiresAtIso,
+    expiresAtMs,
+    emailSent,
+    emailWarning,
+  });
+});
+
 async function startServer(): Promise<void> {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');

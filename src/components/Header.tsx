@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bell,
   Cake,
   ChevronDown,
@@ -14,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { CAKEPLUS_BRAND } from '../lib/cakeplusBrand';
-import type { AppView, UserProfile } from '../types/bakery';
+import { isKitchenRole, type AppView, type UserProfile } from '../types/bakery';
 
 interface HeaderProps {
   view: AppView;
@@ -40,7 +41,7 @@ export function Header({
   const accountMenuRef = useRef<HTMLDivElement>(null);
 
   const isOwner = userProfile?.role === 'owner';
-  const isKitchenOnly = userProfile?.role === 'kitchen';
+  const isKitchenOnly = isKitchenRole(userProfile?.role);
   const isKitchen = isKitchenOnly || isOwner;
 
   // Primary navigation: Home | About | Kitchen | Cakes | Products | Contact Us | Gallery
@@ -193,39 +194,67 @@ export function Header({
                       {isKitchenOnly ? 'Kitchen Staff' : `${userProfile.role} account`}
                     </p>
                   </div>
-                  {isKitchen && (
-                    <button
-                      onClick={() => handleNav('kitchen')}
-                      className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <ChefHat className="w-3.5 h-3.5" />
-                      Kitchen Dashboard
-                    </button>
-                  )}
-                  {!isKitchenOnly && (
-                    <button
-                      onClick={() => handleNav('orders')}
-                      className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <Package className="w-3.5 h-3.5" />
-                      My Orders &amp; Tracking
-                    </button>
-                  )}
-                  <button
-                    onClick={() => handleNav('account')}
-                    className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
-                  >
-                    <User className="w-3.5 h-3.5" />
-                    Profile &amp; Addresses
-                  </button>
-                  {isOwner && (
-                    <button
-                      onClick={() => handleNav('owner')}
-                      className="w-full px-4 py-2 text-left text-xs font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <LayoutDashboard className="w-3.5 h-3.5" />
-                      Owner Dashboard
-                    </button>
+                  {isOwner ? (
+                    <>
+                      <button
+                        onClick={() => handleNav('owner', 'overview')}
+                        className="w-full px-4 py-2 text-left text-xs font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <LayoutDashboard className="w-3.5 h-3.5" />
+                        Owner Dashboard
+                      </button>
+                      <button
+                        onClick={() => handleNav('owner', 'products')}
+                        className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        Products &amp; Custom Options
+                      </button>
+                      <button
+                        onClick={() => handleNav('owner', 'kitchen')}
+                        className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <ChefHat className="w-3.5 h-3.5" />
+                        Staff Management
+                      </button>
+                      <button
+                        onClick={() => handleNav('owner', 'reports')}
+                        className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        Broadcasts &amp; Reports
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {isKitchen && (
+                        <button
+                          onClick={() => handleNav('kitchen')}
+                          className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <ChefHat className="w-3.5 h-3.5" />
+                          Kitchen Dashboard
+                        </button>
+                      )}
+                      {!isKitchenOnly && (
+                        <button
+                          onClick={() => handleNav('orders')}
+                          className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <Package className="w-3.5 h-3.5" />
+                          My Orders &amp; Tracking
+                        </button>
+                      )}
+                      {!isKitchenOnly && (
+                        <button
+                          onClick={() => handleNav('account')}
+                          className="w-full px-4 py-2 text-left text-xs font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <User className="w-3.5 h-3.5" />
+                          Profile &amp; Addresses
+                        </button>
+                      )}
+                    </>
                   )}
                   <div className="border-t border-[#FFDBE2] mt-1 pt-1">
                     <button
@@ -291,45 +320,76 @@ export function Header({
             </button>
             {userProfile ? (
               <div className="border-t border-[#FFDBE2] pt-2 mt-2 space-y-1">
-                {isKitchen && (
-                  <button
-                    onClick={() => handleNav('kitchen')}
-                    className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
-                  >
-                    Kitchen Dashboard
-                  </button>
+                {isOwner ? (
+                  <>
+                    <button
+                      onClick={() => handleNav('owner', 'overview')}
+                      className="w-full text-left px-3 py-2 text-sm font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer flex items-center gap-2"
+                    >
+                      <LayoutDashboard className="w-4 h-4" />
+                      Owner Dashboard
+                    </button>
+                    <button
+                      onClick={() => handleNav('owner', 'products')}
+                      className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] rounded-xl cursor-pointer flex items-center gap-2"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      Products &amp; Custom Options
+                    </button>
+                    <button
+                      onClick={() => handleNav('owner', 'kitchen')}
+                      className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] rounded-xl cursor-pointer flex items-center gap-2"
+                    >
+                      <ChefHat className="w-4 h-4" />
+                      Staff Management
+                    </button>
+                    <button
+                      onClick={() => handleNav('owner', 'reports')}
+                      className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] hover:text-[#E34F4D] rounded-xl cursor-pointer flex items-center gap-2"
+                    >
+                      <BarChart3 className="w-4 h-4" />
+                      Broadcasts &amp; Reports
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {isKitchen && (
+                      <button
+                        onClick={() => handleNav('kitchen')}
+                        className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                      >
+                        Kitchen Dashboard
+                      </button>
+                    )}
+                    {!isKitchenOnly && (
+                      <button
+                        onClick={() => handleNav('orders')}
+                        className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                      >
+                        My Orders &amp; Tracking
+                      </button>
+                    )}
+                    {!isKitchenOnly && (
+                      <button
+                        onClick={() => handleNav('account')}
+                        className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                      >
+                        Profile &amp; Addresses
+                      </button>
+                    )}
+                  </>
                 )}
-                {!isKitchenOnly && (
+                <div className="border-t border-[#FFDBE2] pt-2 mt-2">
                   <button
-                    onClick={() => handleNav('orders')}
-                    className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      onSignOut();
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl cursor-pointer"
                   >
-                    My Orders &amp; Tracking
+                    Sign Out
                   </button>
-                )}
-                <button
-                  onClick={() => handleNav('account')}
-                  className="w-full text-left px-3 py-2 text-sm font-medium text-[#4A4A4A] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
-                >
-                  Profile &amp; Addresses
-                </button>
-                {isOwner && (
-                  <button
-                    onClick={() => handleNav('owner')}
-                    className="w-full text-left px-3 py-2 text-sm font-semibold text-[#E34F4D] hover:bg-[#FFF7F8] rounded-xl cursor-pointer"
-                  >
-                    Owner Dashboard
-                  </button>
-                )}
-                <button
-                  onClick={() => {
-                    setMobileOpen(false);
-                    onSignOut();
-                  }}
-                  className="w-full text-left px-3 py-2 text-sm font-medium text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl cursor-pointer"
-                >
-                  Sign Out
-                </button>
+                </div>
               </div>
             ) : (
               <button

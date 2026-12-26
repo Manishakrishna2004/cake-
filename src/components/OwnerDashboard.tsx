@@ -7,19 +7,24 @@ import {
   Building2,
   ChefHat,
   ClipboardList,
-  Download,
+  Copy,
   ImagePlus,
   KeyRound,
   LayoutDashboard,
+  Mail,
   Pencil,
   Plus,
   RefreshCw,
+  ShieldBan,
+  ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import {
   Bar,
   BarChart,
@@ -42,8 +47,6 @@ import {
   deleteProduct,
   fetchAllUsers,
   fetchBroadcastHistory,
-  importCakePlusCatalogToFirestore,
-  provisionKitchenStaffLoginAccount,
   saveKitchenStaffMember,
   saveProductAndNotify,
   syncTwoDayDeliveryReminders,
@@ -51,6 +54,16 @@ import {
   updateUserProfile,
   uploadCompressedImage,
 } from '../lib/firestoreService';
+import {
+  convertExistingCustomerToKitchenStaff,
+  countPendingInvitationsForStaff,
+  createAndSendStaffInvitation,
+  getResolvedStaffAccountStatus,
+  resendStaffInvitation,
+  toggleStaffAccountStatus,
+  updateKitchenReportStatus,
+  type SendInvitationApiResult,
+} from '../lib/staffInviteService';
 import {
   assignOrderToMultipleStaff,
   deactivateStaffSlot,
@@ -64,14 +77,34 @@ import {
   sendStaffPasswordResetEmail,
   writeProductionAuditLog,
 } from '../lib/productionService';
+import {
+  broadcastOfferToSegment,
+  buildCustomerRows,
+  fetchAllCustomerCrmRecords,
+  fetchCustomerAddressesForOwner,
+  isGenuineCustomer,
+} from '../lib/customerCrm';
+import {
+  fetchAllBulkEnquiries,
+  fetchAllCampaigns,
+} from '../lib/broadcastService';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
   BAKERY_BRANCHES,
   PRODUCT_CATEGORIES,
+  getBranchLabel,
+  isKitchenRole,
+  type Address,
   type AssignmentMethod,
   type BakeryBranch,
+  type BroadcastAudience,
+  type BroadcastCampaign,
+  type BulkEnquiry,
   type CustomCakeOptionsConfig,
+  type CustomerCrmRecord,
   type EmployeeHistoryRecord,
+  type KitchenReport,
+  type KitchenReportStatus,
   type KitchenStaff,
   type Order,
   type OrderStatus,
@@ -79,16 +112,18 @@ import {
   type ProductBroadcast,
   type ProductionAuditLog,
   type UserProfile,
-  type UserRole,
 } from '../types/bakery';
 import { CustomCakeOptionsEditor } from './CustomCakeOptionsEditor';
 import { EmployeeHistoryViewer } from './EmployeeHistoryViewer';
 import { OrderTeamPanel } from './OrderTeamPanel';
+import { OwnerBroadcastsPanel, type BroadcastSection } from './OwnerBroadcastsPanel';
+import { OwnerCustomersPanel } from './OwnerCustomersPanel';
 import { OwnerProductionPanel } from './OwnerProductionPanel';
+import { OwnerReportsPanel } from './OwnerReportsPanel';
 import { SafeImage } from './SafeImage';
 import { StaffReplacementModal } from './StaffReplacementModal';
 
-type OwnerTab =
+export type OwnerTab =
   | 'overview'
   | 'production'
   | 'orders'
@@ -119,6 +154,8 @@ interface OwnerDashboardProps {
   orders: Order[];
   staff: KitchenStaff[];
   customOptions: CustomCakeOptionsConfig;
+  activeTab?: OwnerTab;
+  onTabChange?: (next: OwnerTab) => void;
   onCustomOptionsSaved: (next: CustomCakeOptionsConfig) => void;
   onToast: (message: string) => void;
 }
@@ -129,15 +166,25 @@ export function OwnerDashboard({
   orders,
   staff,
   customOptions,
+  activeTab,
+  onTabChange,
   onCustomOptionsSaved,
   onToast,
 }: OwnerDashboardProps) {
-  const [tab, setTab] = useState<OwnerTab>('overview');
+  const [internalTab, setInternalTab] = useState<OwnerTab>('overview');
+  const tab = activeTab ?? internalTab;
+  const setTab = onTabChange ?? setInternalTab;
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [broadcasts, setBroadcasts] = useState<ProductBroadcast[]>([]);
   const [employeeHistory, setEmployeeHistory] = useState<EmployeeHistoryRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<ProductionAuditLog[]>([]);
-  const [importing, setImporting] = useState(false);
+  const [crmMap, setCrmMap] = useState<Record<string, CustomerCrmRecord>>({});
+  const [addressesMap, setAddressesMap] = useState<Record<string, Address[]>>({});
+  const [campaigns, setCampaigns] = useState<BroadcastCampaign[]>([]);
+  const [bulkEnquiries, setBulkEnquiries] = useState<BulkEnquiry[]>([]);
+  const [reportsSubView, setReportsSubView] = useState<'broadcasts' | 'reports'>('broadcasts');
+  const [broadcastSection, setBroadcastSection] = useState<BroadcastSection>('new_products');
+  const [broadcastAudience, setBroadcastAudience] = useState<BroadcastAudience>('all_customers');
 
   const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'urgent' | 'custom' | 'completed'>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -173,7 +220,7 @@ export function OwnerDashboard({
   const [pPublished, setPPublished] = useState(true);
   const [pSaving, setPSaving] = useState(false);
 
-  const [staffSubTab, setStaffSubTab] = useState<'active' | 'history'>('active');
+  const [staffSubTab, setStaffSubTab] = useState<'active' | 'history' | 'reports'>('active');
   const [staffBranchFilter, setStaffBranchFilter] = useState<string>('all');
   const [showStaffForm, setShowStaffForm] = useState(false);
   const [editingStaff, setEditingStaff] = useState<KitchenStaff | null>(null);
@@ -181,8 +228,8 @@ export function OwnerDashboard({
   const [sName, setSName] = useState('');
   const [sBranch, setSBranch] = useState<BakeryBranch>('Nallur');
   const [sEmail, setSEmail] = useState('');
-  const [sPassword, setSPassword] = useState('');
   const [sPhone, setSPhone] = useState('');
+  const [sJobRole, setSJobRole] = useState('Cake Baker & Decorator');
   const [sSpecialty, setSSpecialty] = useState('');
   const [sSkills, setSSkills] = useState('Fresh Cream, Decoration');
   const [sExpYears, setSExpYears] = useState('1');
@@ -191,25 +238,137 @@ export function OwnerDashboard({
   const [sShift, setSShift] = useState('Morning · 09:00 – 17:00');
   const [sSaving, setSSaving] = useState(false);
   const [sError, setSError] = useState<string | null>(null);
+  const [inviteBanner, setInviteBanner] = useState<{
+    staffName: string;
+    email: string;
+    branchLabel: string;
+    result: SendInvitationApiResult;
+  } | null>(null);
+  const [resendingStaffId, setResendingStaffId] = useState<string | null>(null);
+  const [kitchenReports, setKitchenReports] = useState<KitchenReport[]>([]);
+  const [reportNotesMap, setReportNotesMap] = useState<Record<string, string>>({});
+  const [convertingCustomer, setConvertingCustomer] = useState<{
+    user: UserProfile;
+    existingStaffSlot: KitchenStaff | null;
+    ordersCount: number;
+    pendingInvitationsCount: number | null;
+    name: string;
+    phone: string;
+    branch: BakeryBranch;
+    jobRole: string;
+    specialty: string;
+    shift: string;
+    skills: string[];
+    experienceYears: number;
+    tierCakeExperience: boolean;
+    maxActiveOrders: number;
+  } | null>(null);
+  const [convertBusy, setConvertBusy] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
+
+  const openConvertPreview = (payload: {
+    user: UserProfile;
+    existingStaffSlot: KitchenStaff | null;
+    ordersCount: number;
+    name: string;
+    phone: string;
+    branch: BakeryBranch;
+    jobRole: string;
+    specialty: string;
+    shift: string;
+    skills: string[];
+    experienceYears: number;
+    tierCakeExperience: boolean;
+    maxActiveOrders: number;
+  }) => {
+    setConvertError(null);
+    setConvertingCustomer({
+      ...payload,
+      pendingInvitationsCount: null,
+    });
+    void countPendingInvitationsForStaff(
+      payload.user.email,
+      payload.existingStaffSlot?.pendingInviteHash
+    ).then((count) => {
+      setConvertingCustomer((prev) =>
+        prev && prev.user.uid === payload.user.uid
+          ? { ...prev, pendingInvitationsCount: count }
+          : prev
+      );
+    });
+  };
+
+  const matchedCustomerForEmail = useMemo(() => {
+    if (editingStaff) return null;
+    const normalized = sEmail.trim().toLowerCase();
+    if (!normalized || !normalized.includes('@')) return null;
+    return (
+      users.find(
+        (u) => u.email.trim().toLowerCase() === normalized && u.role === 'customer'
+      ) || null
+    );
+  }, [editingStaff, sEmail, users]);
 
   const [salesRange, setSalesRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
 
   const refreshOwnerMeta = async () => {
-    const [u, b, h, logs] = await Promise.all([
-      fetchAllUsers(),
-      fetchBroadcastHistory(),
+    const [u, b, h, logs, crm, campList, enqList, reportsSnap] = await Promise.all([
+      fetchAllUsers().catch((err) => {
+        console.error('Failed to fetch users:', err);
+        return [] as UserProfile[];
+      }),
+      fetchBroadcastHistory().catch(() => [] as ProductBroadcast[]),
       fetchAllEmployeeHistory().catch(() => []),
       fetchProductionAuditLogs().catch(() => []),
+      fetchAllCustomerCrmRecords().catch(() => ({} as Record<string, CustomerCrmRecord>)),
+      fetchAllCampaigns().catch(() => [] as BroadcastCampaign[]),
+      fetchAllBulkEnquiries().catch(() => [] as BulkEnquiry[]),
+      getDocs(query(collection(db, 'kitchenReports'), orderBy('createdAt', 'desc'))).catch(() => null),
     ]);
     setUsers(u);
     setBroadcasts(b);
     setEmployeeHistory(h);
     setAuditLogs(logs);
+    setCrmMap(crm);
+    setCampaigns(campList);
+    setBulkEnquiries(enqList);
+    if (reportsSnap) {
+      setKitchenReports(
+        reportsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as KitchenReport)
+      );
+    }
+
+    // Fetch saved addresses only for genuine customers (never internal staff/owner).
+    const genuineCustomers = u.filter((user) => isGenuineCustomer(user, staff, ownerProfile.uid));
+    if (genuineCustomers.length > 0) {
+      const addrEntries = await Promise.all(
+        genuineCustomers.map(async (cust) => {
+          try {
+            const addrs = await fetchCustomerAddressesForOwner(cust.uid);
+            return [cust.uid, addrs] as const;
+          } catch {
+            return [cust.uid, [] as Address[]] as const;
+          }
+        })
+      );
+      const nextAddrMap: Record<string, Address[]> = {};
+      addrEntries.forEach(([uid, addrs]) => {
+        nextAddrMap[uid] = addrs;
+      });
+      setAddressesMap(nextAddrMap);
+    } else {
+      setAddressesMap({});
+    }
   };
 
   useEffect(() => {
     void refreshOwnerMeta();
   }, [tab]);
+
+  const customerRows = useMemo(
+    () => buildCustomerRows(users, orders, staff, ownerProfile.uid, crmMap, addressesMap),
+    [users, orders, staff, ownerProfile.uid, crmMap, addressesMap]
+  );
 
   const metrics = useMemo(() => {
     const pending = orders.filter((o) => o.status === 'Order Received').length;
@@ -288,16 +447,6 @@ export function OwnerDashboard({
       (p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
     );
   }, [products, productSearch]);
-
-  const handleImportCatalog = async () => {
-    setImporting(true);
-    try {
-      const count = await importCakePlusCatalogToFirestore(ownerProfile.uid);
-      onToast(`Imported ${count} authentic Cake+ products from cakeplus.in into Firestore.`);
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const openOrderModal = (order: Order) => {
     setSelectedOrder(order);
@@ -523,8 +672,8 @@ export function OwnerDashboard({
     setEditingStaff(null);
     setSName('');
     setSEmail('');
-    setSPassword('');
     setSPhone('');
+    setSJobRole('Cake Baker & Decorator');
     setSSpecialty('');
     setSSkills('Fresh Cream, Decoration');
     setSExpYears('1');
@@ -539,8 +688,8 @@ export function OwnerDashboard({
     setSName(member.name);
     setSBranch((member.branch as BakeryBranch) || 'Nallur');
     setSEmail(member.email || member.slotEmail || '');
-    setSPassword('');
     setSPhone(member.phone || '');
+    setSJobRole(member.jobRole || member.specialty || 'Cake Baker & Decorator');
     setSSpecialty(member.specialty);
     setSSkills((member.skills || [member.specialty]).join(', '));
     setSExpYears(String(member.experienceYears ?? 1));
@@ -555,8 +704,8 @@ export function OwnerDashboard({
     e.preventDefault();
     setSError(null);
     if (!sName.trim() || !sEmail.trim()) return;
-    if (!editingStaff && sPassword && sPassword.length < 8) {
-      setSError('Login password must be at least 8 characters long.');
+    if (!sJobRole.trim() || sJobRole.trim().length < 2) {
+      setSError('Please enter a Job Role / Designation (e.g., Cake Decorator, Head Baker).');
       return;
     }
 
@@ -569,16 +718,30 @@ export function OwnerDashboard({
         return;
       }
 
-      // Check duplicate email against existing staff records (preserving legacy records)
+      let matchedUser = users.find((u) => u.email.trim().toLowerCase() === normalizedEmail) || null;
+      if (!matchedUser && !editingStaff) {
+        const directSnap = await getDocs(
+          query(collection(db, 'users'), where('email', '==', normalizedEmail), limit(1))
+        ).catch(() => null);
+        if (directSnap && !directSnap.empty) {
+          matchedUser = directSnap.docs[0].data() as UserProfile;
+        }
+      }
       const duplicateStaff = staff.find(
         (m) =>
           m.id !== editingStaff?.id &&
           ((m.email || '').trim().toLowerCase() === normalizedEmail ||
             (m.slotEmail || '').trim().toLowerCase() === normalizedEmail)
       );
-      if (duplicateStaff) {
+      const canReuseSlotForCustomer =
+        !editingStaff &&
+        matchedUser?.role === 'customer' &&
+        duplicateStaff &&
+        (!duplicateStaff.linkedUid || duplicateStaff.linkedUid === matchedUser.uid);
+
+      if (duplicateStaff && !canReuseSlotForCustomer) {
         setSError(
-          `This email address is already assigned to ${duplicateStaff.name} (${duplicateStaff.branch || 'No Branch'}). Each staff member must have a unique email address.`
+          `This email address is already assigned to ${duplicateStaff.name} (${getBranchLabel(duplicateStaff.branch)}). Each staff member must have a unique email address.`
         );
         setSSaving(false);
         return;
@@ -588,7 +751,7 @@ export function OwnerDashboard({
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      const safeSkills = parsedSkills.length > 0 ? parsedSkills : ['Fresh Cream'];
+      const safeSkills = parsedSkills.length > 0 ? parsedSkills : [sJobRole.trim()];
 
       if (editingStaff) {
         await saveKitchenStaffMember(
@@ -598,7 +761,8 @@ export function OwnerDashboard({
             ...(editingStaff.slotEmail ? { slotEmail: editingStaff.slotEmail } : {}),
             phone: sPhone.trim(),
             branch: sBranch,
-            specialty: sSpecialty.trim() || safeSkills.join(', '),
+            jobRole: sJobRole.trim(),
+            specialty: sSpecialty.trim() || sJobRole.trim(),
             skills: safeSkills,
             experienceYears: Number(sExpYears) || 0,
             tierCakeExperience: sTierExp,
@@ -607,6 +771,8 @@ export function OwnerDashboard({
             shift: sShift.trim(),
             status: editingStaff.status,
             employmentStatus: editingStaff.employmentStatus ?? 'Active',
+            accountStatus: getResolvedStaffAccountStatus(editingStaff),
+            ...(editingStaff.pendingInviteHash ? { pendingInviteHash: editingStaff.pendingInviteHash } : {}),
             currentEmployeeId: editingStaff.currentEmployeeId || makeEmployeeId(),
             linkedUid: editingStaff.linkedUid || '',
           },
@@ -617,6 +783,7 @@ export function OwnerDashboard({
             name: sName.trim(),
             phone: sPhone.trim(),
             branch: sBranch,
+            jobRole: sJobRole.trim(),
           });
         }
         resetStaffForm();
@@ -626,66 +793,62 @@ export function OwnerDashboard({
         return;
       }
 
-      const matchedUser = users.find((u) => u.email.toLowerCase() === normalizedEmail);
-      if (sPassword && matchedUser) {
-        setSError(
-          `An account with ${normalizedEmail} already exists (${matchedUser.name}). Leave the initial password blank to link that existing account instead of creating a duplicate.`
-        );
+      if (matchedUser) {
+        if (matchedUser.role === 'owner') {
+          setSError(
+            `The email ${normalizedEmail} belongs to the Cake+ Owner account and cannot be converted to Kitchen Staff.`
+          );
+          setSSaving(false);
+          return;
+        }
+        if (isKitchenRole(matchedUser.role)) {
+          setSError(
+            `The email ${normalizedEmail} is already registered as a Kitchen Staff account (${matchedUser.name}).`
+          );
+          setSSaving(false);
+          return;
+        }
+        // Customer account found: open safe conversion preview with zero auto-deletion
+        const existingStaffSlot =
+          staff.find((m) => m.linkedUid === matchedUser.uid) ||
+          duplicateStaff ||
+          null;
+        const ordersCount = orders.filter((o) => o.customerId === matchedUser.uid).length;
+        openConvertPreview({
+          user: matchedUser,
+          existingStaffSlot,
+          ordersCount,
+          name: sName.trim(),
+          phone: sPhone.trim(),
+          branch: sBranch,
+          jobRole: sJobRole.trim(),
+          specialty: sSpecialty.trim() || sJobRole.trim(),
+          shift: sShift.trim(),
+          skills: safeSkills,
+          experienceYears: Number(sExpYears) || 0,
+          tierCakeExperience: sTierExp,
+          maxActiveOrders: Number(sMaxCap) || 4,
+        });
         setSSaving(false);
         return;
       }
 
-      let linkedUid = '';
-      let verificationSent = false;
-      let sessionValidAfter: number | undefined;
-      const newEmpId = makeEmployeeId();
-
-      if (sPassword) {
-        const created = await provisionKitchenStaffLoginAccount({
-          name: sName.trim(),
-          email: normalizedEmail,
-          password: sPassword,
-          phone: sPhone.trim(),
-          branch: sBranch,
-          currentEmployeeId: newEmpId,
-          mustChangePassword: true,
-        });
-        linkedUid = created.uid;
-        verificationSent = created.verificationSent;
-        sessionValidAfter = created.sessionValidAfter;
-      } else if (matchedUser) {
-        await updateUserProfile(matchedUser.uid, {
-          role: 'kitchen',
-          branch: sBranch,
-          employmentStatus: 'Active',
-          currentEmployeeId: newEmpId,
-        });
-        linkedUid = matchedUser.uid;
-      }
-
-      const staffId = await saveKitchenStaffMember({
+      // Send single-use invitation without the Owner ever creating or seeing a password
+      const { staffId, employeeId, invitation } = await createAndSendStaffInvitation({
         name: sName.trim(),
         email: normalizedEmail,
         phone: sPhone.trim(),
         branch: sBranch,
-        specialty: sSpecialty.trim() || safeSkills.join(', '),
+        jobRole: sJobRole.trim(),
+        specialty: sSpecialty.trim() || sJobRole.trim(),
+        shift: sShift.trim(),
         skills: safeSkills,
         experienceYears: Number(sExpYears) || 0,
         tierCakeExperience: sTierExp,
         maxActiveOrders: Number(sMaxCap) || 4,
-        completedOrdersCount: 0,
-        shift: sShift.trim(),
-        status: 'active',
-        employmentStatus: 'Active',
-        currentEmployeeId: newEmpId,
-        linkedUid,
-        sessionValidAfter,
-        mustChangePassword: Boolean(sPassword),
+        ownerUid: ownerProfile.uid,
+        ownerName: ownerProfile.name,
       });
-
-      if (linkedUid) {
-        await updateUserProfile(linkedUid, { staffSlotId: staffId });
-      }
 
       await writeProductionAuditLog({
         type: 'staff_created',
@@ -694,30 +857,154 @@ export function OwnerDashboard({
         actorUid: ownerProfile.uid,
         actorName: ownerProfile.name,
         actorRole: 'owner',
-        targetUid: linkedUid,
-        targetEmployeeId: newEmpId,
+        targetEmployeeId: employeeId,
         targetName: sName.trim(),
-        summary: `Added ${sBranch} kitchen staff member ${sName.trim()} (${normalizedEmail}).`,
+        summary: `Sent Kitchen Staff invitation to ${sName.trim()} (${normalizedEmail}) for ${getBranchLabel(sBranch)} — ${sJobRole.trim()}.`,
+      });
+
+      const branchLabel = getBranchLabel(sBranch);
+      const staffName = sName.trim();
+      setInviteBanner({
+        staffName,
+        email: normalizedEmail,
+        branchLabel,
+        result: invitation,
       });
 
       resetStaffForm();
       setShowStaffForm(false);
       await refreshOwnerMeta();
-      if (sPassword) {
-        onToast(
-          verificationSent
-            ? `Kitchen Staff account created for ${sName.trim()} (${sBranch}). Verification email sent to ${normalizedEmail}.`
-            : `Kitchen Staff account created for ${sName.trim()} (${sBranch}).`
-        );
-      } else if (matchedUser) {
-        onToast(`Linked existing user ${matchedUser.name} to ${sBranch} Branch.`);
-      } else {
-        onToast('Staff member saved. Add an initial password or link an existing user to enable login.');
-      }
+      onToast(
+        invitation.emailSent
+          ? `Invitation email sent to ${normalizedEmail} for ${branchLabel}.`
+          : `Pending invitation created for ${staffName}. Share the one-time activation link below.`
+      );
     } catch (err) {
-      setSError(err instanceof Error ? err.message : 'Unable to create Kitchen Staff account.');
+      setSError(err instanceof Error ? err.message : 'Unable to send Kitchen Staff invitation.');
     } finally {
       setSSaving(false);
+    }
+  };
+
+  const handleConfirmConvertCustomer = async () => {
+    if (!convertingCustomer) return;
+    setConvertBusy(true);
+    setConvertError(null);
+    try {
+      const result = await convertExistingCustomerToKitchenStaff({
+        existingUser: convertingCustomer.user,
+        existingStaffSlot: convertingCustomer.existingStaffSlot,
+        name: convertingCustomer.name,
+        phone: convertingCustomer.phone,
+        branch: convertingCustomer.branch,
+        jobRole: convertingCustomer.jobRole,
+        specialty: convertingCustomer.specialty,
+        shift: convertingCustomer.shift,
+        skills: convertingCustomer.skills,
+        experienceYears: convertingCustomer.experienceYears,
+        tierCakeExperience: convertingCustomer.tierCakeExperience,
+        maxActiveOrders: convertingCustomer.maxActiveOrders,
+      });
+
+      const branchLabel = getBranchLabel(convertingCustomer.branch);
+      await writeProductionAuditLog({
+        type: 'staff_created',
+        branch: convertingCustomer.branch,
+        staffSlotId: result.staffId,
+        actorUid: ownerProfile.uid,
+        actorName: ownerProfile.name,
+        actorRole: 'owner',
+        targetEmployeeId: result.employeeId,
+        targetName: convertingCustomer.name,
+        summary: `Converted existing Customer account ${convertingCustomer.user.email} (UID: ${convertingCustomer.user.uid}) to Kitchen Staff (${convertingCustomer.name} · ${convertingCustomer.jobRole} · ${branchLabel}). Preserved ${convertingCustomer.ordersCount} existing order(s). ${result.reusedStaffSlot ? `Reused existing staff record (${result.staffId}).` : `Created linked staff record (${result.staffId}).`} Completed ${result.consumedInvitationsCount} pending invitation(s). Invalidated old sessions.${result.resetEmailSent ? ' Password reset email sent.' : ''}`,
+      });
+
+      const targetEmail = convertingCustomer.user.email;
+      setConvertingCustomer(null);
+      resetStaffForm();
+      setShowStaffForm(false);
+      await refreshOwnerMeta();
+      onToast(
+        result.resetEmailSent
+          ? `Converted ${targetEmail} to Kitchen Staff (${branchLabel}) and sent password reset email.`
+          : `Converted ${targetEmail} to Kitchen Staff (${branchLabel}). Note: ${result.resetWarning || 'Use Reset Password to send a reset email.'}`
+      );
+    } catch (err) {
+      setConvertError(
+        err instanceof Error ? err.message : 'Unable to convert this account to Kitchen Staff.'
+      );
+    } finally {
+      setConvertBusy(false);
+    }
+  };
+
+  const handleResendInvite = async (member: KitchenStaff) => {
+    setResendingStaffId(member.id);
+    try {
+      const invitation = await resendStaffInvitation(member, ownerProfile.uid);
+      const branchLabel = getBranchLabel(member.branch);
+      setInviteBanner({
+        staffName: member.name,
+        email: member.email,
+        branchLabel,
+        result: invitation,
+      });
+      await refreshOwnerMeta();
+      onToast(
+        invitation.emailSent
+          ? `Fresh invitation sent to ${member.email}.`
+          : `Fresh single-use activation link generated for ${member.name}.`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to resend invitation.');
+    } finally {
+      setResendingStaffId(null);
+    }
+  };
+
+  const handleToggleAccountStatus = async (
+    member: KitchenStaff,
+    action: 'deactivate' | 'reactivate'
+  ) => {
+    try {
+      await toggleStaffAccountStatus(member, action);
+      await writeProductionAuditLog({
+        type: 'staff_deactivated',
+        branch: member.branch || '',
+        staffSlotId: member.id,
+        actorUid: ownerProfile.uid,
+        actorName: ownerProfile.name,
+        actorRole: 'owner',
+        targetUid: member.linkedUid || '',
+        targetEmployeeId: member.currentEmployeeId || '',
+        targetName: member.name,
+        summary:
+          action === 'deactivate'
+            ? `Deactivated Kitchen Staff account for ${member.name} (${member.email}).`
+            : `Reactivated Kitchen Staff account for ${member.name} (${member.email}).`,
+      });
+      await refreshOwnerMeta();
+      onToast(
+        action === 'deactivate'
+          ? `${member.name} deactivated. Active sessions and pending links have been blocked.`
+          : `${member.name} reactivated.`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update staff account status.');
+    }
+  };
+
+  const handleUpdateReportStatus = async (report: KitchenReport, status: KitchenReportStatus) => {
+    try {
+      await updateKitchenReportStatus(
+        report.id,
+        status,
+        reportNotesMap[report.id] ?? report.ownerNote ?? ''
+      );
+      await refreshOwnerMeta();
+      onToast(`Report "${report.title}" marked ${status.replace('_', ' ')}.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update report status.');
     }
   };
 
@@ -728,13 +1015,15 @@ export function OwnerDashboard({
         ...member,
         currentEmployeeId: empId,
         linkedUid: userUid,
+        accountStatus: userUid ? 'Active' : getResolvedStaffAccountStatus(member),
       },
       member.id
     );
     if (userUid) {
       await updateUserProfile(userUid, {
-        role: 'kitchen',
+        role: 'kitchen_staff',
         branch: member.branch || '',
+        jobRole: member.jobRole || member.specialty || 'Kitchen Staff',
         employmentStatus: member.employmentStatus || 'Active',
         currentEmployeeId: empId,
         staffSlotId: member.id,
@@ -793,43 +1082,35 @@ export function OwnerDashboard({
     );
   };
 
-  const handleRoleChange = async (user: UserProfile, role: UserRole) => {
-    await updateUserProfile(user.uid, { role });
-    if (role === 'kitchen') {
-      const existing = staff.find(
-        (m) => m.linkedUid === user.uid || m.email.toLowerCase() === user.email.toLowerCase()
-      );
-      if (existing) {
-        if (existing.linkedUid !== user.uid) {
-          await saveKitchenStaffMember(
-            {
-              ...existing,
-              linkedUid: user.uid,
-            },
-            existing.id
-          );
-        }
-      } else {
-        await saveKitchenStaffMember({
-          name: user.name,
-          email: user.email,
-          phone: user.phone || '',
-          branch: user.branch || '',
-          specialty: 'Fresh Cream & Custom Cakes',
-          skills: ['Fresh Cream'],
-          experienceYears: 0,
-          tierCakeExperience: false,
-          maxActiveOrders: 4,
-          shift: 'Morning · 09:00 – 17:00',
-          status: 'active',
-          employmentStatus: 'Active',
-          currentEmployeeId: makeEmployeeId(),
-          linkedUid: user.uid,
-        });
-      }
+  const handleSendOfferBroadcast = async (params: {
+    audience: BroadcastAudience;
+    title: string;
+    message: string;
+  }) => {
+    const matched =
+      params.audience === 'all_customers'
+        ? customerRows
+        : customerRows.filter((row) => row.segment === params.audience);
+    const eligible = matched.filter((row) => row.user.notifyNewProducts !== false);
+    if (eligible.length === 0) {
+      onToast('No subscribed customers in the selected group.');
+      return;
     }
-    await refreshOwnerMeta();
-    onToast(`Updated ${user.name}'s role to ${role}.`);
+    try {
+      const sent = await broadcastOfferToSegment({
+        ownerUid: ownerProfile.uid,
+        audience: params.audience,
+        title: params.title,
+        message: params.message,
+        eligibleCustomers: eligible,
+      });
+      await refreshOwnerMeta();
+      const label =
+        params.audience === 'all_customers' ? 'All Customers' : `${params.audience} Customers`;
+      onToast(`Offer sent to ${sent} subscribed customer(s) in ${label}.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to send offer broadcast.');
+    }
   };
 
   const navTabs: { id: OwnerTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -843,6 +1124,21 @@ export function OwnerDashboard({
     { id: 'reports', label: 'Broadcasts & Reports', icon: BarChart3 },
   ];
 
+  const isCatalogSection = tab === 'products' || tab === 'custom-options';
+  const isDashboardSection =
+    tab === 'overview' || tab === 'production' || tab === 'orders' || tab === 'customers';
+  const visibleSubTabs = isCatalogSection
+    ? navTabs.filter((t) => t.id === 'products' || t.id === 'custom-options')
+    : isDashboardSection
+      ? navTabs.filter(
+          (t) =>
+            t.id === 'overview' ||
+            t.id === 'production' ||
+            t.id === 'orders' ||
+            t.id === 'customers'
+        )
+      : [];
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
@@ -855,14 +1151,6 @@ export function OwnerDashboard({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleImportCatalog}
-            disabled={importing}
-            className="px-3.5 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] text-[#303030] rounded-xl hover:border-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <Download className="w-3.5 h-3.5 text-[#E34F4D]" />
-            {importing ? 'Importing...' : 'Import cakeplus.in (135 Items)'}
-          </button>
           <button
             onClick={handleCheckReminders}
             className="px-3.5 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] text-[#303030] rounded-xl hover:border-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer"
@@ -880,23 +1168,25 @@ export function OwnerDashboard({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-8 border-b border-[#F4C4CF]">
-        {navTabs.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === t.id ? 'bg-[#E34F4D] text-white' : 'text-[#4A4A4A] hover:bg-white'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {visibleSubTabs.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-8 border-b border-[#F4C4CF]">
+          {visibleSubTabs.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  tab === t.id ? 'bg-[#E34F4D] text-white' : 'text-[#4A4A4A] hover:bg-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {tab === 'overview' && (
         <div className="space-y-8">
@@ -1106,20 +1396,11 @@ export function OwnerDashboard({
       {tab === 'products' && (
         <div className="space-y-5">
           {products.length === 0 ? (
-            <div className="bg-white border border-[#F4C4CF] rounded-2xl p-12 text-center space-y-4">
-              <p className="font-display text-2xl text-[#303030]">
-                Import the live Cake+ catalogue into your database
-              </p>
+            <div className="bg-white border border-[#F4C4CF] rounded-2xl p-12 text-center space-y-2">
+              <p className="font-display text-2xl text-[#303030]">No products yet</p>
               <p className="text-sm text-[#4A4A4A] max-w-lg mx-auto">
-                Click below to import all 135 authentic products, 24 categories, INR prices, and Eggless / With Egg &amp; Weight variations directly from cakeplus.in into Firestore so you can edit or delete any item.
+                Products saved in your database will appear here.
               </p>
-              <button
-                onClick={handleImportCatalog}
-                disabled={importing}
-                className="px-6 py-3 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl cursor-pointer disabled:opacity-60"
-              >
-                {importing ? 'Importing 135 Products...' : 'Import All 135 Cake+ Products'}
-              </button>
             </div>
           ) : (
             <>
@@ -1196,49 +1477,18 @@ export function OwnerDashboard({
       )}
 
       {tab === 'customers' && (
-        <div className="bg-white border border-[#F4C4CF] rounded-2xl overflow-x-auto">
-          <table className="w-full text-sm text-left min-w-[680px]">
-            <thead className="border-b border-[#F4C4CF] text-xs text-[#4A4A4A] bg-[#FFF7F8]">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Name</th>
-                <th className="px-4 py-3 font-semibold">Email</th>
-                <th className="px-4 py-3 font-semibold">Phone</th>
-                <th className="px-4 py-3 font-semibold">Orders</th>
-                <th className="px-4 py-3 font-semibold">Product Alerts</th>
-                <th className="px-4 py-3 font-semibold">Role</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#FFDBE2]">
-              {users.map((u) => (
-                <tr key={u.uid} className="hover:bg-[#FFF7F8]">
-                  <td className="px-4 py-3 font-semibold text-[#303030]">{u.name}</td>
-                  <td className="px-4 py-3 text-xs text-[#4A4A4A]">{u.email}</td>
-                  <td className="px-4 py-3 text-xs text-[#4A4A4A]">{u.phone || '—'}</td>
-                  <td className="px-4 py-3 font-mono text-xs tabular-nums">
-                    {orders.filter((o) => o.customerId === u.uid).length}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[#4A4A4A]">
-                    {u.notifyNewProducts ? 'Subscribed' : 'Muted'}
-                  </td>
-                  <td className="px-4 py-3">
-                    {u.uid === ownerProfile.uid ? (
-                      <span className="text-xs font-semibold text-[#E34F4D]">Owner</span>
-                    ) : (
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleRoleChange(u, e.target.value as UserRole)}
-                        className="px-2.5 py-1 text-xs border border-[#F4C4CF] rounded-lg bg-white"
-                      >
-                        <option value="customer">Customer</option>
-                        <option value="kitchen">Kitchen Staff</option>
-                      </select>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <OwnerCustomersPanel
+          customers={customerRows}
+          ownerUid={ownerProfile.uid}
+          onRefresh={refreshOwnerMeta}
+          onToast={onToast}
+          onOpenOfferBroadcast={(seg) => {
+            setBroadcastAudience(seg);
+            setBroadcastSection('new_products');
+            setReportsSubView('broadcasts');
+            setTab('reports');
+          }}
+        />
       )}
 
       {tab === 'kitchen' && (
@@ -1249,8 +1499,8 @@ export function OwnerDashboard({
                 Branch Staff Management
               </h2>
               <p className="text-xs text-[#4A4A4A]">
-                Register kitchen staff with their own existing personal email address for login,
-                verification, and password resets across all three branches.
+                Invite Kitchen Staff by personal email. Staff privately create their own passwords
+                via a single-use activation link—the Owner never sets or sees passwords.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1263,7 +1513,19 @@ export function OwnerDashboard({
                     : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
                 }`}
               >
-                Active Staff ({staff.length})
+                Staff Roster ({staff.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStaffSubTab('reports')}
+                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
+                  staffSubTab === 'reports'
+                    ? 'bg-[#303030] text-white'
+                    : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Issue Reports ({kitchenReports.filter((r) => r.status !== 'resolved').length})
               </button>
               <button
                 type="button"
@@ -1287,13 +1549,157 @@ export function OwnerDashboard({
                 className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add Staff Member
+                Add Kitchen Staff
               </button>
             </div>
           </div>
 
+          {inviteBanner && (
+            <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-2xl p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#E34F4D]">
+                    {inviteBanner.result.emailSent
+                      ? 'Invitation Email Sent'
+                      : 'Single-Use Activation Link Ready'}
+                  </p>
+                  <p className="text-sm font-semibold text-[#303030]">
+                    {inviteBanner.staffName} ({inviteBanner.branchLabel}) · {inviteBanner.email}
+                  </p>
+                  <p className="text-xs text-[#4A4A4A]">
+                    {inviteBanner.result.emailSent
+                      ? 'A 72-hour single-use activation link has been emailed to this staff member.'
+                      : inviteBanner.result.emailWarning ||
+                        'Share this link once with the staff member so they can create their own password.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInviteBanner(null)}
+                  className="p-1 text-[#6E6E6E] hover:text-[#303030] cursor-pointer"
+                  aria-label="Close invitation banner"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={inviteBanner.result.activationUrl}
+                  aria-label="Staff activation URL"
+                  className="flex-1 px-3 py-2 text-xs font-mono bg-white border border-[#F4C4CF] rounded-xl text-[#303030]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(inviteBanner.result.activationUrl);
+                    onToast('Copied single-use activation link to clipboard.');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#303030] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Copy Link
+                </button>
+              </div>
+            </div>
+          )}
+
           {staffSubTab === 'history' ? (
             <EmployeeHistoryViewer records={employeeHistory} />
+          ) : staffSubTab === 'reports' ? (
+            <div className="space-y-4">
+              {kitchenReports.length === 0 ? (
+                <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-sm text-[#4A4A4A]">
+                  No kitchen issue or shortage reports have been submitted yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {kitchenReports.map((report) => (
+                    <div
+                      key={report.id}
+                      className="bg-white border border-[#F4C4CF] rounded-2xl p-5 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase bg-[#FFF7F8] border border-[#F4C4CF] text-[#E34F4D]">
+                              {report.reportType}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
+                                report.severity === 'high'
+                                  ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                                  : report.severity === 'medium'
+                                    ? 'bg-[#FFFBEB] text-[#B45309]'
+                                    : 'bg-[#F0FDF4] text-[#166534]'
+                              }`}
+                            >
+                              {report.severity}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[#F3F4F6] text-[#303030]">
+                              {getBranchLabel(report.branch)}
+                            </span>
+                          </div>
+                          <h3 className="font-semibold text-sm text-[#303030]">{report.title}</h3>
+                          <p className="text-[11px] text-[#6E6E6E]">
+                            Reported by {report.reportedByName} ({report.reportedByEmail})
+                            {report.orderNumber ? ` · Order ${report.orderNumber}` : ''}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase shrink-0 ${
+                            report.status === 'resolved'
+                              ? 'bg-[#F0FDF4] text-[#166534]'
+                              : report.status === 'in_review'
+                                ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                : 'bg-[#FFF7ED] text-[#9A3412]'
+                          }`}
+                        >
+                          {report.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#4A4A4A] leading-relaxed">{report.description}</p>
+                      {report.itemName && (
+                        <p className="text-[11px] text-[#303030]">
+                          <strong>Item:</strong> {report.itemName}
+                        </p>
+                      )}
+                      <div className="pt-2 border-t border-[#FFDBE2] space-y-2">
+                        <input
+                          type="text"
+                          value={reportNotesMap[report.id] ?? report.ownerNote ?? ''}
+                          onChange={(e) =>
+                            setReportNotesMap((prev) => ({
+                              ...prev,
+                              [report.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Optional owner response note..."
+                          className="w-full px-3 py-1.5 text-xs border border-[#F4C4CF] rounded-xl"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateReportStatus(report, 'in_review')}
+                            className="px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Mark In Review
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateReportStatus(report, 'resolved')}
+                            className="px-3 py-1.5 rounded-lg bg-[#F0FDF4] text-[#166534] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Mark Resolved
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : (
             <>
               {showStaffForm && (
@@ -1305,12 +1711,12 @@ export function OwnerDashboard({
                     <h3 className="font-display text-lg text-[#303030]">
                       {editingStaff
                         ? `Edit Staff Member: ${editingStaff.name}`
-                        : 'Add New Kitchen Staff Member'}
+                        : 'Invite New Kitchen Staff Member'}
                     </h3>
                     <p className="text-xs text-[#4A4A4A]">
                       {editingStaff
-                        ? 'Update branch, contact, skills, experience, capacity, or shift details. To replace a departing employee while preserving their full history, use Replace Staff instead.'
-                        : 'Each employee uses their own existing personal email address for Firebase Authentication login, email verification, and password resets. New staff must set their own private password at first login.'}
+                        ? 'Update branch, contact details, job role, skills, capacity, or shift. To replace a departing employee while preserving history, use Replace Staff.'
+                        : 'No password is entered here. Sending an invitation generates a single-use expiring link so the staff member creates their own private password during activation.'}
                     </p>
                   </div>
 
@@ -1323,32 +1729,16 @@ export function OwnerDashboard({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                        Full Employee Name *
+                        Full Name *
                       </label>
                       <input
                         type="text"
                         required
                         value={sName}
                         onChange={(e) => setSName(e.target.value)}
-                        placeholder="Full Employee Name"
+                        placeholder="Full Name"
                         className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
                       />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                        Branch *
-                      </label>
-                      <select
-                        value={sBranch}
-                        onChange={(e) => setSBranch(e.target.value as BakeryBranch)}
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl bg-white"
-                      >
-                        {BAKERY_BRANCHES.map((b) => (
-                          <option key={b} value={b}>
-                            {b} Branch
-                          </option>
-                        ))}
-                      </select>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
@@ -1363,31 +1753,63 @@ export function OwnerDashboard({
                         placeholder="Personal Email Address"
                         className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl disabled:opacity-60"
                       />
+                      {matchedCustomerForEmail && (
+                        <p className="mt-1.5 text-[11px] leading-snug text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-1.5">
+                          Existing Customer account found (<strong>{matchedCustomerForEmail.name}</strong>). Submitting opens a safe conversion preview with zero records deleted.
+                        </p>
+                      )}
                     </div>
-                    {!editingStaff && (
-                      <div>
-                        <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                          Initial Password (min 8 chars, optional)
-                        </label>
-                        <input
-                          type="password"
-                          minLength={8}
-                          value={sPassword}
-                          onChange={(e) => setSPassword(e.target.value)}
-                          placeholder="Create temporary login password"
-                          className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-                        />
-                      </div>
-                    )}
                     <div>
                       <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                        Mobile Number
+                        Phone Number *
                       </label>
                       <input
                         type="tel"
+                        required={!editingStaff}
                         value={sPhone}
                         onChange={(e) => setSPhone(e.target.value)}
-                        placeholder="Mobile number"
+                        placeholder="Phone Number"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Branch *
+                      </label>
+                      <select
+                        value={sBranch}
+                        onChange={(e) => setSBranch(e.target.value as BakeryBranch)}
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl bg-white"
+                      >
+                        {BAKERY_BRANCHES.map((b) => (
+                          <option key={b} value={b}>
+                            {getBranchLabel(b)} Branch
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Job Role / Designation *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={sJobRole}
+                        onChange={(e) => setSJobRole(e.target.value)}
+                        placeholder="e.g., Cake Decorator, Head Baker"
+                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                        Shift Hours
+                      </label>
+                      <input
+                        type="text"
+                        value={sShift}
+                        onChange={(e) => setSShift(e.target.value)}
+                        placeholder="Shift hours"
                         className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
@@ -1399,7 +1821,7 @@ export function OwnerDashboard({
                         type="text"
                         value={sSkills}
                         onChange={(e) => setSSkills(e.target.value)}
-                        placeholder="Skills (Fresh Cream, Fondant, Photo)"
+                        placeholder="Fresh Cream, Fondant, Photo"
                         className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
@@ -1431,18 +1853,6 @@ export function OwnerDashboard({
                         className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl font-mono"
                       />
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                        Shift Hours
-                      </label>
-                      <input
-                        type="text"
-                        value={sShift}
-                        onChange={(e) => setSShift(e.target.value)}
-                        placeholder="Shift hours"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
-                      />
-                    </div>
                   </div>
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-[#303030] cursor-pointer">
                     <input
@@ -1467,13 +1877,20 @@ export function OwnerDashboard({
                     <button
                       type="submit"
                       disabled={sSaving}
-                      className="px-5 py-2.5 text-xs font-semibold bg-[#303030] text-white rounded-xl cursor-pointer disabled:opacity-60"
+                      className="px-5 py-2.5 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
+                      {!editingStaff && !matchedCustomerForEmail && <Mail className="w-3.5 h-3.5" />}
                       {sSaving
-                        ? 'Saving...'
+                        ? editingStaff
+                          ? 'Saving...'
+                          : matchedCustomerForEmail
+                            ? 'Opening Preview...'
+                            : 'Sending Invitation...'
                         : editingStaff
                           ? 'Save Staff Details'
-                          : 'Add Staff Member'}
+                          : matchedCustomerForEmail
+                            ? 'Review & Convert Account'
+                            : 'Send Invitation'}
                     </button>
                   </div>
                 </form>
@@ -1492,15 +1909,19 @@ export function OwnerDashboard({
                         : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
                     }`}
                   >
-                    {b === 'all' ? 'All Branches' : b === 'unassigned' ? 'No Branch' : b}
+                    {b === 'all'
+                      ? 'All Branches'
+                      : b === 'unassigned'
+                        ? 'No Branch'
+                        : getBranchLabel(b)}
                   </button>
                 ))}
               </div>
 
               {staff.length === 0 ? (
                 <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-sm text-[#4A4A4A]">
-                  No kitchen staff members added yet. Add your Nallur, Pooluvapatti, and Sathya
-                  Colony bakers using their personal email addresses.
+                  No kitchen staff members added yet. Invite your Nallur, Pooluvapatti, and Sathya
+                  Colony East bakers using their personal email addresses.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -1513,7 +1934,19 @@ export function OwnerDashboard({
                     .map((m) => {
                       const workload = getStaffActiveWorkload(m, orders);
                       const maxCap = m.maxActiveOrders ?? 4;
-                      const empStatus = m.employmentStatus || 'Active';
+                      const accountStatus = getResolvedStaffAccountStatus(m);
+                      const inviteExpired =
+                        accountStatus === 'Pending Invitation' &&
+                        Boolean(m.inviteExpiresAt?.toMillis && m.inviteExpiresAt.toMillis() <= Date.now());
+                      const pendingEmail = (m.email || m.slotEmail || '').trim().toLowerCase();
+                      const matchedPendingCustomer =
+                        accountStatus === 'Pending Invitation' && !m.linkedUid && pendingEmail
+                          ? users.find(
+                              (u) =>
+                                u.email.trim().toLowerCase() === pendingEmail &&
+                                u.role === 'customer'
+                            ) || null
+                          : null;
                       return (
                         <div
                           key={m.id}
@@ -1523,9 +1956,15 @@ export function OwnerDashboard({
                             <div className="flex items-start justify-between gap-2">
                               <div>
                                 <h3 className="font-display text-lg text-[#303030]">{m.name}</h3>
+                                <p className="text-[11px] font-medium text-[#E34F4D]">
+                                  {m.jobRole || m.specialty}
+                                </p>
                                 <p className="text-[11px] font-mono text-[#6E6E6E] break-all">
                                   {m.email || m.slotEmail}
                                 </p>
+                                {m.phone && (
+                                  <p className="text-[11px] text-[#4A4A4A]">{m.phone}</p>
+                                )}
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
@@ -1549,28 +1988,19 @@ export function OwnerDashboard({
 
                             <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
                               <span className="px-2 py-0.5 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030]">
-                                {m.branch || 'Branch Not Assigned'}
+                                {getBranchLabel(m.branch)}
                               </span>
                               <span
                                 className={`px-2 py-0.5 rounded-lg border ${
-                                  empStatus === 'Active'
+                                  accountStatus === 'Active'
                                     ? 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]'
-                                    : empStatus === 'Leaving'
+                                    : accountStatus === 'Pending Invitation'
                                       ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
                                       : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
                                 }`}
                               >
-                                {empStatus}
+                                {inviteExpired ? 'Invitation Expired' : accountStatus}
                               </span>
-                              {m.linkedUid ? (
-                                <span className="px-2 py-0.5 rounded-lg bg-[#F0FDF4] text-[#166534]">
-                                  Login Linked
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-lg bg-[#FFF7ED] text-[#9A3412]">
-                                  Unlinked
-                                </span>
-                              )}
                               {m.tierCakeExperience && (
                                 <span className="px-2 py-0.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
                                   Tier Cakes
@@ -1578,9 +2008,6 @@ export function OwnerDashboard({
                               )}
                             </div>
 
-                            <p className="text-xs text-[#E34F4D] font-medium">
-                              {(m.skills || [m.specialty]).join(', ')}
-                            </p>
                             <p className="text-xs text-[#4A4A4A]">
                               Exp: <strong>{m.experienceYears ?? 0} yr(s)</strong> · Workload:{' '}
                               <strong className={workload >= maxCap ? 'text-[#B91C1C]' : 'text-[#303030]'}>
@@ -1591,58 +2018,108 @@ export function OwnerDashboard({
                             <p className="text-[11px] text-[#6E6E6E]">{m.shift}</p>
                           </div>
 
-                          <div className="space-y-2.5 pt-3 border-t border-[#FFDBE2]">
+                          <div className="space-y-2 pt-3 border-t border-[#FFDBE2]">
+                            {matchedPendingCustomer && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const ordersCount = orders.filter(
+                                    (o) => o.customerId === matchedPendingCustomer.uid
+                                  ).length;
+                                  openConvertPreview({
+                                    user: matchedPendingCustomer,
+                                    existingStaffSlot: m,
+                                    ordersCount,
+                                    name: m.name,
+                                    phone: m.phone || matchedPendingCustomer.phone || '',
+                                    branch: (m.branch || 'Nallur') as BakeryBranch,
+                                    jobRole: m.jobRole || m.specialty || 'Kitchen Staff',
+                                    specialty: m.specialty || m.jobRole || 'Kitchen Staff',
+                                    shift: m.shift || 'Morning · 09:00 – 17:00',
+                                    skills:
+                                      m.skills && m.skills.length > 0
+                                        ? m.skills
+                                        : [m.jobRole || 'Kitchen Staff'],
+                                    experienceYears: m.experienceYears ?? 0,
+                                    tierCakeExperience: Boolean(m.tierCakeExperience),
+                                    maxActiveOrders: m.maxActiveOrders ?? 4,
+                                  });
+                                }}
+                                className="w-full px-3 py-2 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] text-[11px] font-semibold text-[#92400E] inline-flex items-center justify-center gap-1.5 hover:bg-[#FEF3C7] cursor-pointer"
+                              >
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Review &amp; Convert Customer Account
+                              </button>
+                            )}
+
+                            {accountStatus === 'Pending Invitation' && (
+                              <button
+                                type="button"
+                                disabled={resendingStaffId === m.id}
+                                onClick={() => void handleResendInvite(m)}
+                                className="w-full px-3 py-1.5 rounded-lg bg-[#FFF0F3] border border-[#F4C4CF] text-[11px] font-semibold text-[#E34F4D] inline-flex items-center justify-center gap-1.5 hover:border-[#E34F4D] cursor-pointer disabled:opacity-60"
+                              >
+                                <Mail className="w-3 h-3" />
+                                {resendingStaffId === m.id
+                                  ? 'Sending...'
+                                  : inviteExpired
+                                    ? 'Resend Expired Invitation'
+                                    : 'Resend Invitation'}
+                              </button>
+                            )}
+
                             <div className="grid grid-cols-2 gap-1.5">
+                              {accountStatus === 'Deactivated' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleAccountStatus(m, 'reactivate')}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-semibold text-[#166534] inline-flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <ShieldCheck className="w-3 h-3" />
+                                  Reactivate
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleAccountStatus(m, 'deactivate')}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[11px] font-semibold text-[#B91C1C] inline-flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <ShieldBan className="w-3 h-3" />
+                                  Deactivate
+                                </button>
+                              )}
+
+                              {m.linkedUid ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSendPasswordReset(m)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F4C4CF] text-[11px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                                >
+                                  <KeyRound className="w-3 h-3 text-[#E34F4D]" />
+                                  Reset Password
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setReplacingStaff(m)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F4C4CF] text-[11px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                                >
+                                  <RefreshCw className="w-3 h-3 text-[#E34F4D]" />
+                                  Replace
+                                </button>
+                              )}
+                            </div>
+
+                            {m.linkedUid && (
                               <button
                                 type="button"
                                 onClick={() => setReplacingStaff(m)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#FFF0F3] border border-[#F4C4CF] text-[11px] font-semibold text-[#E34F4D] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[11px] font-semibold text-[#4A4A4A] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] hover:text-[#E34F4D] cursor-pointer"
                               >
                                 <RefreshCw className="w-3 h-3" />
-                                Replace Staff
+                                Replace Staff (Archive History)
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleSendPasswordReset(m)}
-                                className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F4C4CF] text-[11px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
-                              >
-                                <KeyRound className="w-3 h-3 text-[#E34F4D]" />
-                                Reset Password
-                              </button>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <select
-                                value={empStatus}
-                                onChange={(e) =>
-                                  void handleToggleEmploymentStatus(
-                                    m,
-                                    e.target.value as 'Active' | 'Leaving' | 'Inactive'
-                                  )
-                                }
-                                className="px-2 py-1 text-[11px] border border-[#F4C4CF] rounded-lg bg-[#FFF7F8]"
-                                aria-label={`Employment status for ${m.name}`}
-                              >
-                                <option value="Active">Active</option>
-                                <option value="Leaving">Leaving</option>
-                                <option value="Inactive">Inactive (Lock)</option>
-                              </select>
-                              <select
-                                value={m.linkedUid || ''}
-                                onChange={(e) => void handleLinkExistingStaff(m, e.target.value)}
-                                className="px-2 py-1 text-[11px] border border-[#F4C4CF] rounded-lg bg-[#FFF7F8]"
-                                aria-label={`Linked login for ${m.name}`}
-                              >
-                                <option value="">No login linked</option>
-                                {users
-                                  .filter((u) => u.uid !== ownerProfile.uid)
-                                  .map((u) => (
-                                    <option key={u.uid} value={u.uid}>
-                                      {u.name}
-                                    </option>
-                                  ))}
-                              </select>
-                            </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -1655,38 +2132,74 @@ export function OwnerDashboard({
       )}
 
       {tab === 'reports' && (
-        <div className="bg-white border border-[#F4C4CF] rounded-2xl p-6">
-          <h2 className="font-display text-xl text-[#303030] mb-1">
-            New Product Notification History
-          </h2>
-          <p className="text-xs text-[#4A4A4A] mb-5">
-            Each newly published Cake+ product automatically notifies all subscribed registered customers once with zero duplicates.
-          </p>
-          {broadcasts.length === 0 ? (
-            <p className="text-sm text-[#4A4A4A] py-6 text-center">
-              No new-product notifications sent yet.
-            </p>
-          ) : (
-            <div className="divide-y divide-[#FFDBE2]">
-              {broadcasts.map((b) => (
-                <div key={b.id} className="py-3.5 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#FFF7F8] shrink-0">
-                      <SafeImage src={b.productImage} alt={b.productName} className="w-full h-full object-cover" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm text-[#303030] truncate">{b.productName}</p>
-                      <p className="text-xs text-[#4A4A4A] font-mono">
-                        {formatCurrency(b.productPrice)} · {formatTimestamp(b.sentAt)}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="font-mono text-xs font-semibold text-[#2F5E4E] shrink-0">
-                    {b.recipientCount} sent
-                  </span>
-                </div>
-              ))}
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#F4C4CF] rounded-2xl p-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setReportsSubView('broadcasts')}
+                className={`px-4 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  reportsSubView === 'broadcasts'
+                    ? 'bg-[#E34F4D] text-white'
+                    : 'text-[#4A4A4A] hover:bg-[#FFF7F8]'
+                }`}
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                Broadcasts &amp; Enquiries
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportsSubView('reports')}
+                className={`px-4 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  reportsSubView === 'reports'
+                    ? 'bg-[#E34F4D] text-white'
+                    : 'text-[#4A4A4A] hover:bg-[#FFF7F8]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Reports &amp; Analytics
+              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => void refreshOwnerMeta()}
+              className="px-3 py-2 text-xs font-semibold text-[#4A4A4A] hover:text-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh Data
+            </button>
+          </div>
+
+          {reportsSubView === 'broadcasts' ? (
+            <OwnerBroadcastsPanel
+              ownerProfile={ownerProfile}
+              customerRows={customerRows}
+              broadcasts={broadcasts}
+              campaigns={campaigns}
+              bulkEnquiries={bulkEnquiries}
+              initialSection={broadcastSection}
+              initialAudience={broadcastAudience}
+              onRefresh={refreshOwnerMeta}
+              onToast={onToast}
+              onSendOfferBroadcast={handleSendOfferBroadcast}
+              onNavigateToOrder={(orderId) => {
+                const found = orders.find((o) => o.id === orderId);
+                if (found) {
+                  openOrderModal(found);
+                } else {
+                  setTab('orders');
+                }
+              }}
+            />
+          ) : (
+            <OwnerReportsPanel
+              orders={orders}
+              users={users}
+              staff={staff}
+              ownerUid={ownerProfile.uid}
+              onManageOrder={openOrderModal}
+              onCheckTwoDayAlerts={handleCheckReminders}
+            />
           )}
         </div>
       )}
@@ -2206,6 +2719,198 @@ export function OwnerDashboard({
             void refreshOwnerMeta();
           }}
         />
+      )}
+
+      {convertingCustomer && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Convert Existing Customer Account to Kitchen Staff"
+          onClick={() => {
+            if (!convertBusy) setConvertingCustomer(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-[#F4C4CF] rounded-3xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3 px-6 py-5 border-b border-[#FFDBE2]">
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#92400E] mb-1">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Pre-Conversion Audit Preview
+                </p>
+                <h2 className="font-display text-xl text-[#303030]">
+                  Convert Customer Account to Kitchen Staff
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={convertBusy}
+                onClick={() => setConvertingCustomer(null)}
+                aria-label="Close conversion preview"
+                className="w-8 h-8 rounded-full bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 text-xs text-[#303030]">
+              {convertError && (
+                <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]">
+                  {convertError}
+                </div>
+              )}
+
+              <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-2xl p-4 space-y-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#E34F4D]">
+                  Identified Existing Account
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <span className="text-[#6E6E6E] block">Name</span>
+                    <span className="font-semibold">{convertingCustomer.name}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">Email</span>
+                    <span className="font-semibold break-all">{convertingCustomer.user.email}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">Branch</span>
+                    <span className="font-semibold">
+                      {getBranchLabel(convertingCustomer.branch)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">Job Role</span>
+                    <span className="font-semibold">{convertingCustomer.jobRole}</span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-[#6E6E6E] block">Existing Firebase UID (Preserved)</span>
+                    <span className="font-mono text-[11px] break-all">
+                      {convertingCustomer.user.uid}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">Current Role</span>
+                    <span className="font-semibold">Customer</span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">New Role</span>
+                    <span className="font-semibold text-[#166534]">
+                      Kitchen Staff (kitchen_staff)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">Existing Orders Preserved</span>
+                    <span className="font-semibold">{convertingCustomer.ordersCount} order(s)</span>
+                  </div>
+                  <div>
+                    <span className="text-[#6E6E6E] block">Staff Record (No Duplicate)</span>
+                    <span className="font-semibold break-all">
+                      {convertingCustomer.existingStaffSlot
+                        ? `Reuse kitchenStaff/${convertingCustomer.existingStaffSlot.id}`
+                        : 'Create 1 linked record'}
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-[#6E6E6E] block">Pending Invitations</span>
+                    <span className="font-semibold">
+                      {convertingCustomer.pendingInvitationsCount === null
+                        ? 'Checking matching pending invitations...'
+                        : convertingCustomer.pendingInvitationsCount === 0
+                          ? 'No open pending invitations found'
+                          : `${convertingCustomer.pendingInvitationsCount} pending invitation(s) will be marked Activated (used)`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#303030]">
+                  Exact Changes That Will Be Applied
+                </p>
+                <ul className="space-y-1.5 list-disc pl-4 text-[#4A4A4A] leading-relaxed">
+                  <li>
+                    <code>users/{convertingCustomer.user.uid}</code> role changes from{' '}
+                    <strong>customer</strong> to <strong>kitchen_staff</strong>.
+                  </li>
+                  <li>
+                    {convertingCustomer.existingStaffSlot ? (
+                      <>
+                        <code>kitchenStaff/{convertingCustomer.existingStaffSlot.id}</code> linked
+                        to UID <strong>{convertingCustomer.user.uid}</strong> and set to{' '}
+                        <strong>Active</strong> (no duplicate created).
+                      </>
+                    ) : (
+                      <>One new linked <code>kitchenStaff</code> record created and set to <strong>Active</strong>.</>
+                    )}
+                  </li>
+                  <li>
+                    Profile updated to: Name <strong>{convertingCustomer.name}</strong>, Phone{' '}
+                    <strong>{convertingCustomer.phone || '—'}</strong>, Branch{' '}
+                    <strong>{getBranchLabel(convertingCustomer.branch)}</strong>, Job Role{' '}
+                    <strong>{convertingCustomer.jobRole}</strong>.
+                  </li>
+                  <li>
+                    Customer-only fields cleared/disabled: <strong>dateOfBirth</strong> cleared and{' '}
+                    <strong>notifyNewProducts</strong> turned off.
+                  </li>
+                  <li>
+                    Matching pending <code>staffInvitations</code> document(s) marked{' '}
+                    <strong>Activated (used: true)</strong> so old links cannot be reused.
+                  </li>
+                  <li>
+                    Active customer-role sessions are invalidated immediately via server timestamp
+                    so this account must sign in again at <strong>Kitchen Staff Login</strong>.
+                  </li>
+                  <li>
+                    An official Firebase <strong>Password Reset email</strong> is sent directly to{' '}
+                    <strong>{convertingCustomer.user.email}</strong> so the staff member can set a
+                    private password (works for Google-created accounts too; Cake+ Owner never sees
+                    or sets their password).
+                  </li>
+                </ul>
+              </div>
+
+              <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl p-4 space-y-1.5">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#166534]">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Preserved With Zero Deletions
+                </p>
+                <ul className="space-y-1 list-disc pl-4 text-[#166534] leading-relaxed">
+                  <li>Firebase Authentication account and UID remain unchanged.</li>
+                  <li>All {convertingCustomer.ordersCount} existing order record(s) are preserved.</li>
+                  <li>Saved addresses and other Customer/Owner/Staff accounts are untouched.</li>
+                  <li>Customer login, Google sign-in, Account Dashboard, and Customer Orders will be blocked for this account.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-[#FFF7F8] border-t border-[#FFDBE2] flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={convertBusy}
+                onClick={() => setConvertingCustomer(null)}
+                className="px-4 py-2.5 text-xs font-semibold border border-[#F4C4CF] bg-white rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={convertBusy}
+                onClick={() => void handleConfirmConvertCustomer()}
+                className="px-5 py-2.5 text-xs font-semibold bg-[#E34F4D] hover:bg-[#c93e3c] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                {convertBusy
+                  ? 'Converting Account...'
+                  : 'Confirm Conversion & Send Password Reset'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

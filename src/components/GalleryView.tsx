@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Cake, ChevronLeft, ChevronRight, Expand, X } from 'lucide-react';
 import {
   CUSTOMIZED_CAKE_GALLERY,
@@ -17,45 +17,18 @@ export function GalleryView({
   photos = CUSTOMIZED_CAKE_GALLERY,
 }: GalleryViewProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [isClosing, setIsClosing] = useState(false);
   const [fullImageLoaded, setFullImageLoaded] = useState(false);
-  const closeTimerRef = useRef<number | null>(null);
 
   const activePhoto = selectedIndex !== null ? photos[selectedIndex] ?? null : null;
 
   const openPhoto = useCallback((index: number) => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    setIsClosing(false);
     setFullImageLoaded(false);
     setSelectedIndex(index);
   }, []);
 
   const closeViewer = useCallback(() => {
-    if (selectedIndex === null || isClosing) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setSelectedIndex(null);
-      setIsClosing(false);
-      setFullImageLoaded(false);
-      return;
-    }
-    setIsClosing(true);
-    closeTimerRef.current = window.setTimeout(() => {
-      setSelectedIndex(null);
-      setIsClosing(false);
-      setFullImageLoaded(false);
-      closeTimerRef.current = null;
-    }, 160);
-  }, [selectedIndex, isClosing]);
-
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) {
-        window.clearTimeout(closeTimerRef.current);
-      }
-    };
+    setSelectedIndex(null);
+    setFullImageLoaded(false);
   }, []);
 
   const showPrev = useCallback(() => {
@@ -100,7 +73,7 @@ export function GalleryView({
   }, [selectedIndex, showPrev, showNext, closeViewer]);
 
   return (
-    <div className="bg-[#FFDBE2] cp-page-fade">
+    <div className="bg-[#FFDBE2]">
       {/* Page Hero Band */}
       <section className="bg-white border-b border-[#F4C4CF]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 text-center">
@@ -157,9 +130,9 @@ export function GalleryView({
                     height={photo.height}
                     loading="lazy"
                     decoding="async"
-                    className="w-full h-auto block transition-transform duration-200 ease-out group-hover:scale-[1.02]"
+                    className="w-full h-auto block"
                   />
-                  <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150 ease-out flex absolute bottom-3 right-3 w-9 h-9 rounded-full bg-white/95 border border-[#F4C4CF] text-[#E34F4D] shadow-sm items-center justify-center">
+                  <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 flex absolute bottom-3 right-3 w-9 h-9 rounded-full bg-white/95 border border-[#F4C4CF] text-[#E34F4D] shadow-sm items-center justify-center">
                     <Expand className="w-4 h-4" />
                   </span>
                 </button>
@@ -194,7 +167,7 @@ export function GalleryView({
           <button
             type="button"
             onClick={() => onNavigate('custom-cake')}
-            className="px-6 py-3.5 rounded-xl bg-[#E34F4D] text-white text-sm font-semibold hover:bg-[#c93e3c] transition-colors duration-150 ease-out shadow-xs whitespace-nowrap inline-flex items-center gap-2 cursor-pointer shrink-0"
+            className="px-6 py-3.5 rounded-xl bg-[#E34F4D] text-white text-sm font-semibold hover:bg-[#c93e3c] shadow-xs whitespace-nowrap inline-flex items-center gap-2 cursor-pointer shrink-0"
           >
             <Cake className="w-4 h-4" />
             Design a Custom Cake
@@ -202,16 +175,14 @@ export function GalleryView({
         </div>
       </section>
 
-      {/* Full-Size Lightbox Viewer with subtle fade-in/out */}
+      {/* Full-Size Lightbox Viewer */}
       {activePhoto && selectedIndex !== null && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={activePhoto.title}
           onClick={closeViewer}
-          className={`fixed inset-0 z-50 bg-[#FFF5F7]/95 backdrop-blur-sm flex items-center justify-center p-4 sm:p-8 ${
-            isClosing ? 'cp-lightbox-out' : 'cp-lightbox-in'
-          }`}
+          className="fixed inset-0 z-50 bg-[#FFF5F7]/95 backdrop-blur-sm flex items-center justify-center p-4 sm:p-8"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -235,7 +206,7 @@ export function GalleryView({
                 type="button"
                 onClick={closeViewer}
                 aria-label="Close full-size viewer"
-                className="w-9 h-9 rounded-full bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white hover:border-[#E34F4D] transition-colors duration-150 ease-out flex items-center justify-center cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white hover:border-[#E34F4D] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -248,7 +219,7 @@ export function GalleryView({
                   type="button"
                   onClick={showPrev}
                   aria-label="Previous cake photograph"
-                  className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white hover:border-[#E34F4D] transition-colors duration-150 ease-out shadow-sm flex items-center justify-center cursor-pointer"
+                  className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white hover:border-[#E34F4D] shadow-sm flex items-center justify-center cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -280,7 +251,7 @@ export function GalleryView({
                   type="button"
                   onClick={showNext}
                   aria-label="Next cake photograph"
-                  className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white hover:border-[#E34F4D] transition-colors duration-150 ease-out shadow-sm flex items-center justify-center cursor-pointer"
+                  className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white border border-[#F4C4CF] text-[#303030] hover:bg-[#E34F4D] hover:text-white hover:border-[#E34F4D] shadow-sm flex items-center justify-center cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
@@ -295,14 +266,14 @@ export function GalleryView({
                   <button
                     type="button"
                     onClick={showPrev}
-                    className="px-3 py-1 rounded-lg border border-[#F4C4CF] text-[#303030] font-semibold hover:border-[#E34F4D] hover:text-[#E34F4D] transition-colors duration-150 ease-out cursor-pointer"
+                    className="px-3 py-1 rounded-lg border border-[#F4C4CF] text-[#303030] font-semibold hover:border-[#E34F4D] hover:text-[#E34F4D] cursor-pointer"
                   >
                     Previous
                   </button>
                   <button
                     type="button"
                     onClick={showNext}
-                    className="px-3 py-1 rounded-lg border border-[#F4C4CF] text-[#303030] font-semibold hover:border-[#E34F4D] hover:text-[#E34F4D] transition-colors duration-150 ease-out cursor-pointer"
+                    className="px-3 py-1 rounded-lg border border-[#F4C4CF] text-[#303030] font-semibold hover:border-[#E34F4D] hover:text-[#E34F4D] cursor-pointer"
                   >
                     Next
                   </button>

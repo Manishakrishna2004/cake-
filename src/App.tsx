@@ -17,17 +17,19 @@ import {
   markNotificationRead,
   syncTwoDayDeliveryReminders,
 } from './lib/firestoreService';
+import { isStaffActivationInProgress } from './lib/staffInviteService';
 import { CAKEPLUS_PUBLIC_FALLBACK, DEFAULT_CUSTOM_CAKE_OPTIONS } from './lib/seedData';
-import type {
-  Address,
-  AppView,
-  BakeryNotification,
-  CartItem,
-  CustomCakeOptionsConfig,
-  KitchenStaff,
-  Order,
-  Product,
-  UserProfile,
+import {
+  isKitchenRole,
+  type Address,
+  type AppView,
+  type BakeryNotification,
+  type CartItem,
+  type CustomCakeOptionsConfig,
+  type KitchenStaff,
+  type Order,
+  type Product,
+  type UserProfile,
 } from './types/bakery';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -42,9 +44,10 @@ import { CartView } from './components/CartView';
 import { OrdersView } from './components/OrdersView';
 import { AccountView } from './components/AccountView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
-import { OwnerDashboard } from './components/OwnerDashboard';
+import { OwnerDashboard, type OwnerTab } from './components/OwnerDashboard';
 import { KitchenDashboard } from './components/KitchenDashboard';
 import { PasswordChangeGate } from './components/PasswordChangeGate';
+import { StaffActivationView } from './components/StaffActivationView';
 
 const CART_STORAGE_KEY = 'cakeplus_cart_v1';
 
@@ -64,32 +67,48 @@ const VALID_VIEWS: AppView[] = [
   'owner',
   'kitchen',
   'login',
+  'activate-staff',
 ];
 
-function parseRouteFromLocation(): { view: AppView; staffMode: boolean } {
-  if (typeof window === 'undefined') return { view: 'store', staffMode: false };
-  const rawHash = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+function parseRouteFromLocation(): {
+  view: AppView;
+  staffMode: boolean;
+  inviteToken: string;
+} {
+  if (typeof window === 'undefined') {
+    return { view: 'store', staffMode: false, inviteToken: '' };
+  }
+  const rawHashFull = window.location.hash.replace(/^#\/?/, '').trim();
+  const [hashRoutePart, hashQueryPart = ''] = rawHashFull.split('?');
   const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').trim().toLowerCase();
-  const token = rawHash || rawPath;
+  const hashRoute = hashRoutePart.trim().toLowerCase();
+  const token = hashRoute || rawPath;
 
+  const hashParams = new URLSearchParams(hashQueryPart);
+  const searchParams = new URLSearchParams(window.location.search);
+  const inviteToken = (hashParams.get('token') || searchParams.get('token') || '').trim();
+
+  if (token === 'activate-staff') {
+    return { view: 'activate-staff', staffMode: false, inviteToken };
+  }
   if (!token || token === 'store' || token === 'home') {
-    return { view: 'store', staffMode: false };
+    return { view: 'store', staffMode: false, inviteToken: '' };
   }
   if (token === 'admin' || token === 'owner') {
-    return { view: 'owner', staffMode: false };
+    return { view: 'owner', staffMode: false, inviteToken: '' };
   }
   if (token === 'staff-login' || token === 'kitchen-login') {
-    return { view: 'login', staffMode: true };
+    return { view: 'login', staffMode: true, inviteToken: '' };
   }
   if (VALID_VIEWS.includes(token as AppView)) {
-    return { view: token as AppView, staffMode: false };
+    return { view: token as AppView, staffMode: false, inviteToken: '' };
   }
-  return { view: 'store', staffMode: false };
+  return { view: 'store', staffMode: false, inviteToken: '' };
 }
 
 function getDashboardForRole(profile: UserProfile | null, fallback: AppView = 'account'): AppView {
   if (profile?.role === 'owner') return 'owner';
-  if (profile?.role === 'kitchen') return 'kitchen';
+  if (isKitchenRole(profile?.role)) return 'kitchen';
   return fallback;
 }
 
@@ -99,7 +118,9 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [view, setView] = useState<AppView>(initialRoute.view);
   const [staffLoginMode, setStaffLoginMode] = useState<boolean>(initialRoute.staffMode);
+  const [staffInviteToken, setStaffInviteToken] = useState<string>(initialRoute.inviteToken);
   const [catalogCategory, setCatalogCategory] = useState<string>('All Cakes');
+  const [ownerTab, setOwnerTab] = useState<OwnerTab>('overview');
 
   const [dbProducts, setDbProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -162,7 +183,23 @@ export default function App() {
 
   const navigate = useCallback(
     (next: AppView, category?: string, options?: { staffMode?: boolean }) => {
-      if (category) {
+      if (next === 'owner') {
+        const validOwnerTabs: OwnerTab[] = [
+          'overview',
+          'production',
+          'orders',
+          'products',
+          'custom-options',
+          'customers',
+          'kitchen',
+          'reports',
+        ];
+        if (category && validOwnerTabs.includes(category as OwnerTab)) {
+          setOwnerTab(category as OwnerTab);
+        } else {
+          setOwnerTab('overview');
+        }
+      } else if (category) {
         setCatalogCategory(category);
       } else if (next === 'cakes') {
         setCatalogCategory('All Cakes');
@@ -182,6 +219,7 @@ export default function App() {
     const onLocationChange = () => {
       const parsed = parseRouteFromLocation();
       setStaffLoginMode(parsed.staffMode);
+      setStaffInviteToken(parsed.inviteToken);
       setView(parsed.view);
     };
     window.addEventListener('hashchange', onLocationChange);
@@ -196,6 +234,13 @@ export default function App() {
     async (uid: string, email: string, displayName: string): Promise<UserProfile | null> => {
       try {
         const profile = await ensureUserProfile(uid, email, displayName);
+        if (
+          (profile.role === 'owner' || isKitchenRole(profile.role)) &&
+          !auth.currentUser?.emailVerified
+        ) {
+          setUserProfile(null);
+          return null;
+        }
         setUserProfile(profile);
         setFirestoreOffline(false);
         return profile;
@@ -203,6 +248,10 @@ export default function App() {
         if (isTransientFirestoreError(err)) {
           setFirestoreOffline(true);
           const isOwnerAccount = email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+          if (isOwnerAccount && !auth.currentUser?.emailVerified) {
+            setUserProfile(null);
+            return null;
+          }
           const fallback: UserProfile = {
             uid,
             name: displayName || email.split('@')[0] || 'Cake Plus Guest',
@@ -225,12 +274,22 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser && firebaseUser.email && firebaseUser.emailVerified) {
-        await loadProfile(
-          firebaseUser.uid,
-          firebaseUser.email,
-          firebaseUser.displayName || firebaseUser.email.split('@')[0]
-        );
+      if (firebaseUser && firebaseUser.email) {
+        if (isStaffActivationInProgress()) {
+          setAuthReady(true);
+          return;
+        }
+        const isOwnerEmail =
+          firebaseUser.email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+        if (isOwnerEmail && !firebaseUser.emailVerified) {
+          setUserProfile(null);
+        } else {
+          await loadProfile(
+            firebaseUser.uid,
+            firebaseUser.email,
+            firebaseUser.displayName || firebaseUser.email.split('@')[0]
+          );
+        }
       } else {
         setUserProfile(null);
         setOrders([]);
@@ -248,8 +307,13 @@ export default function App() {
   }, [loadProfile]);
 
   const isOwner = userProfile?.role === 'owner';
-  const isKitchenOnly = userProfile?.role === 'kitchen';
+  const isKitchenOnly = isKitchenRole(userProfile?.role);
   const isKitchen = isKitchenOnly || isOwner;
+  const needsCustomerProfileCompletion = Boolean(
+    userProfile &&
+      userProfile.role === 'customer' &&
+      (!userProfile.phone?.trim() || !userProfile.dateOfBirth?.trim())
+  );
 
   useEffect(() => {
     if (!authReady || !userProfile) return;
@@ -259,6 +323,13 @@ export default function App() {
     } else if (view === 'kitchen' && !isKitchen) {
       navigate('account');
       showToast('Access restricted to Kitchen Staff.');
+    } else if (view === 'account' && isOwner) {
+      navigate('owner');
+    } else if (view === 'account' && isKitchenOnly) {
+      navigate('kitchen');
+    } else if (view === 'orders' && isKitchenOnly) {
+      navigate('kitchen');
+      showToast('Kitchen Staff accounts can access only the Kitchen Dashboard.');
     }
   }, [authReady, userProfile, view, isOwner, isKitchenOnly, isKitchen, navigate, showToast]);
 
@@ -304,7 +375,7 @@ export default function App() {
       async (snap) => {
         if (!active || !snap.exists()) return;
         const data = snap.data() as UserProfile;
-        if (data.role === 'kitchen') {
+        if (isKitchenRole(data.role)) {
           if (data.employmentStatus === 'Inactive') {
             await signOut(auth);
             if (active) {
@@ -628,14 +699,18 @@ export default function App() {
   };
 
   const handleAuthSuccess = useCallback(
-    async (customerFallback: AppView = 'account', toastMessage?: string) => {
+    async (customerFallback: AppView = 'store', toastMessage?: string) => {
       const current = auth.currentUser;
-      if (current?.email && current.emailVerified) {
+      if (current?.email) {
         const profile = await loadProfile(
           current.uid,
           current.email,
           current.displayName || current.email.split('@')[0]
         );
+        if (!profile) {
+          navigate('login');
+          return;
+        }
         const target = getDashboardForRole(profile, customerFallback);
         navigate(target);
         if (toastMessage) showToast(toastMessage);
@@ -716,6 +791,7 @@ export default function App() {
                 products={products}
                 onNavigate={navigate}
                 onSelectProduct={handleSelectProduct}
+                onToast={showToast}
               />
             )}
 
@@ -785,30 +861,63 @@ export default function App() {
 
             {view === 'orders' &&
               (userProfile ? (
-                <OrdersView orders={customerOrders} onNavigate={navigate} />
+                isKitchenOnly ? null : needsCustomerProfileCompletion ? (
+                  <AuthView
+                    completionProfile={userProfile}
+                    onSuccess={() => void handleAuthSuccess('orders', 'Profile completed!')}
+                    onNavigateStaffLogin={() => navigate('login', undefined, { staffMode: true })}
+                  />
+                ) : (
+                  <OrdersView orders={customerOrders} onNavigate={navigate} />
+                )
               ) : (
-                <AuthView onSuccess={() => void handleAuthSuccess('orders')} />
+                <AuthView
+                  onSuccess={() => void handleAuthSuccess('orders')}
+                  onNavigateStaffLogin={() => navigate('login', undefined, { staffMode: true })}
+                />
               ))}
 
             {view === 'account' &&
               (userProfile ? (
-                <AccountView
-                  userProfile={userProfile}
-                  addresses={addresses}
-                  onProfileUpdated={() => {
-                    if (auth.currentUser?.email) {
-                      void loadProfile(
-                        auth.currentUser.uid,
-                        auth.currentUser.email,
-                        auth.currentUser.displayName || ''
-                      );
-                    }
-                  }}
-                  onAddressesUpdated={() => showToast('Delivery addresses updated.')}
-                  onSignOut={handleSignOut}
-                />
+                isOwner ? (
+                  <OwnerDashboard
+                    ownerProfile={userProfile}
+                    products={dbProducts}
+                    orders={orders}
+                    staff={staff}
+                    customOptions={customOptions}
+                    activeTab={ownerTab}
+                    onTabChange={setOwnerTab}
+                    onCustomOptionsSaved={setCustomOptions}
+                    onToast={showToast}
+                  />
+                ) : needsCustomerProfileCompletion ? (
+                  <AuthView
+                    completionProfile={userProfile}
+                    onSuccess={() => void handleAuthSuccess('account', 'Profile completed!')}
+                  />
+                ) : (
+                  <AccountView
+                    userProfile={userProfile}
+                    addresses={addresses}
+                    onProfileUpdated={() => {
+                      if (auth.currentUser?.email) {
+                        void loadProfile(
+                          auth.currentUser.uid,
+                          auth.currentUser.email,
+                          auth.currentUser.displayName || ''
+                        );
+                      }
+                    }}
+                    onAddressesUpdated={() => showToast('Delivery addresses updated.')}
+                    onSignOut={handleSignOut}
+                  />
+                )
               ) : (
-                <AuthView onSuccess={() => void handleAuthSuccess('account')} />
+                <AuthView
+                  onSuccess={() => void handleAuthSuccess('account')}
+                  onNavigateStaffLogin={() => navigate('login', undefined, { staffMode: true })}
+                />
               ))}
 
             {view === 'owner' &&
@@ -819,12 +928,15 @@ export default function App() {
                   orders={orders}
                   staff={staff}
                   customOptions={customOptions}
+                  activeTab={ownerTab}
+                  onTabChange={setOwnerTab}
                   onCustomOptionsSaved={setCustomOptions}
                   onToast={showToast}
                 />
               ) : (
                 <AuthView
                   onSuccess={() => void handleAuthSuccess('account', 'Signed in successfully.')}
+                  onNavigateStaffLogin={() => navigate('login', undefined, { staffMode: true })}
                 />
               ))}
 
@@ -846,20 +958,38 @@ export default function App() {
                     staffSlot={currentStaffSlot}
                     orders={effectiveKitchenOrders}
                     openBranchOrders={isOwner ? orders : openBranchOrders}
+                    notifications={mergedNotifications}
+                    onMarkNotificationRead={(id) => void markNotificationRead(id)}
+                    onMarkAllNotificationsRead={() =>
+                      void markAllNotificationsRead(mergedNotifications)
+                    }
+                    onProfileUpdated={setUserProfile}
+                    onSignOut={() => void handleSignOut()}
                     onToast={showToast}
                   />
                 )
               ) : (
                 <AuthView
                   defaultStaffMode={true}
-                  onSuccess={() => void handleAuthSuccess('account', 'Signed in successfully.')}
+                  onSuccess={() => void handleAuthSuccess('kitchen', 'Signed in successfully.')}
                 />
               ))}
 
             {view === 'login' && (
               <AuthView
                 defaultStaffMode={staffLoginMode}
-                onSuccess={() => void handleAuthSuccess('account', 'Signed in successfully.')}
+                onSuccess={(msg) =>
+                  void handleAuthSuccess('store', msg || 'Signed in successfully.')
+                }
+                onNavigateStaffLogin={() => navigate('login', undefined, { staffMode: true })}
+              />
+            )}
+
+            {view === 'activate-staff' && (
+              <StaffActivationView
+                token={staffInviteToken}
+                onGoToStaffLogin={() => navigate('login', undefined, { staffMode: true })}
+                onGoHome={() => navigate('store')}
               />
             )}
           </>

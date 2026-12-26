@@ -1,7 +1,11 @@
 import { Timestamp } from 'firebase/firestore';
 import catalogData from '../data/cakeplusCatalog.json';
 
-export type UserRole = 'customer' | 'kitchen' | 'owner';
+export type UserRole = 'customer' | 'kitchen' | 'kitchen_staff' | 'owner';
+
+export function isKitchenRole(role?: string | null): boolean {
+  return role === 'kitchen' || role === 'kitchen_staff';
+}
 
 export type ProductCategory = string;
 
@@ -55,7 +59,20 @@ export const BAKERY_BRANCHES: BakeryBranch[] = [
   'Sathya Colony',
 ];
 
+export const BRANCH_LABELS: Record<BakeryBranch, string> = {
+  Nallur: 'Nallur',
+  Pooluvapatti: 'Pooluvapatti',
+  'Sathya Colony': 'Sathya Colony East',
+};
+
+export function getBranchLabel(branch?: string | null): string {
+  if (!branch) return 'Unassigned Branch';
+  return BRANCH_LABELS[branch as BakeryBranch] || branch;
+}
+
 export type EmploymentStatus = 'Active' | 'Leaving' | 'Inactive';
+
+export type StaffAccountStatus = 'Pending Invitation' | 'Active' | 'Deactivated';
 
 export type AssignmentMethod = 'owner_assigned' | 'staff_self_selection';
 
@@ -88,7 +105,23 @@ export type NotificationType =
   | 'overdue_alert'
   | 'team_open'
   | 'team_filled'
-  | 'help_requested';
+  | 'help_requested'
+  | 'offer_broadcast'
+  | 'festival_promotion'
+  | 'announcement'
+  | 'bulk_enquiry';
+
+export type CustomerSegment = 'New' | 'Regular' | 'Repeat' | 'VIP';
+
+export interface CustomerCrmRecord {
+  uid: string;
+  customerNotes: string;
+  complaintNotes: string;
+  preferences: string;
+  allergens: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
 
 export interface Product {
   id: string;
@@ -122,11 +155,14 @@ export interface UserProfile {
   name: string;
   email: string;
   phone?: string;
+  dateOfBirth?: string;
   role: UserRole;
   branch?: BakeryBranch | '';
+  jobRole?: string;
   employmentStatus?: EmploymentStatus;
   currentEmployeeId?: string;
   staffSlotId?: string;
+  inviteHash?: string;
   sessionValidAfter?: number;
   mustChangePassword?: boolean;
   joinedAt?: Timestamp | null;
@@ -160,6 +196,7 @@ export interface KitchenStaff {
   slotEmail?: string;
   phone?: string;
   branch?: BakeryBranch | '';
+  jobRole?: string;
   specialty: string;
   skills?: string[];
   experienceYears?: number;
@@ -169,12 +206,67 @@ export interface KitchenStaff {
   shift: string;
   status: 'active' | 'off_duty';
   employmentStatus?: EmploymentStatus;
+  accountStatus?: StaffAccountStatus;
+  pendingInviteHash?: string;
+  inviteExpiresAt?: Timestamp | null;
+  lastInvitedAt?: Timestamp | null;
   currentEmployeeId?: string;
   linkedUid?: string;
   joinedAt?: Timestamp | null;
   sessionValidAfter?: number;
   mustChangePassword?: boolean;
   passwordResetSentAt?: Timestamp | null;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type StaffInvitationStatus =
+  | 'Pending Invitation'
+  | 'Activated'
+  | 'Revoked'
+  | 'Expired';
+
+export interface StaffInvitation {
+  id: string; // SHA-256 hash of single-use raw token
+  staffSlotId: string;
+  currentEmployeeId?: string;
+  name: string;
+  email: string;
+  phone?: string;
+  branch: BakeryBranch;
+  jobRole: string;
+  role: 'kitchen_staff';
+  status: StaffInvitationStatus;
+  used: boolean;
+  expiresAt?: Timestamp | null;
+  createdBy: string;
+  activatedByUid?: string;
+  activatedAt?: Timestamp | null;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type KitchenReportType = 'shortage' | 'equipment' | 'quality' | 'delivery' | 'other';
+export type KitchenReportSeverity = 'low' | 'medium' | 'high';
+export type KitchenReportStatus = 'open' | 'in_review' | 'resolved';
+
+export interface KitchenReport {
+  id: string;
+  reportType: KitchenReportType;
+  severity: KitchenReportSeverity;
+  title: string;
+  description: string;
+  branch: BakeryBranch | '';
+  orderId?: string;
+  orderNumber?: string;
+  itemName?: string;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByEmail: string;
+  reportedByEmployeeId?: string;
+  status: KitchenReportStatus;
+  ownerNote?: string;
+  resolvedAt?: Timestamp | null;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -437,6 +529,7 @@ export interface Order {
   teamClosedAtMs?: number;
   kitchenNotes: string;
   reminderSentTwoDays: boolean;
+  bulkEnquiryId?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -459,12 +552,109 @@ export interface BakeryNotification {
   createdAt?: Timestamp | null;
 }
 
+export type BroadcastCampaignKind = 'promotion' | 'announcement';
+export type BroadcastCampaignStatus = 'draft' | 'scheduled' | 'published' | 'archived';
+export type BroadcastAudience = CustomerSegment | 'all_customers';
+export type FestivalOccasion =
+  | 'Christmas'
+  | 'New Year'
+  | "Valentine's Day"
+  | 'Diwali'
+  | 'Pongal'
+  | "Mother's Day"
+  | 'Seasonal Special'
+  | 'Other';
+
+export const FESTIVAL_OCCASIONS: FestivalOccasion[] = [
+  'Christmas',
+  'New Year',
+  "Valentine's Day",
+  'Diwali',
+  'Pongal',
+  "Mother's Day",
+  'Seasonal Special',
+  'Other',
+];
+
+export interface BroadcastCampaign {
+  id: string;
+  kind: BroadcastCampaignKind;
+  title: string;
+  description: string;
+  festival?: FestivalOccasion | '';
+  offerDetails?: string;
+  validFrom?: string;
+  validUntil?: string;
+  scheduledFor?: string;
+  status: BroadcastCampaignStatus;
+  audience: BroadcastAudience;
+  mediaType: 'none' | 'image' | 'pdf';
+  mediaUrl?: string;
+  mediaImageId?: string;
+  mediaFileName?: string;
+  mediaMimeType?: string;
+  showOnStorefront: boolean;
+  eligibleCount: number;
+  notificationsCreated: number;
+  skippedDuplicates: number;
+  publishedAt?: Timestamp | null;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type BulkEnquiryStatus =
+  | 'new'
+  | 'reviewing'
+  | 'quoted'
+  | 'accepted'
+  | 'rejected'
+  | 'converted';
+
+export interface BulkEnquiry {
+  id: string;
+  enquiryNumber: string;
+  customerId: string;
+  customerName: string;
+  organisationName?: string;
+  contactEmail: string;
+  contactPhone: string;
+  occasion: string;
+  requiredWeight: string;
+  quantity: number;
+  flavour: string;
+  shape: string;
+  designRequirements: string;
+  brandingMessage?: string;
+  referenceImageId?: string;
+  referenceImageUrl?: string;
+  requiredDate: string;
+  requiredTime: string;
+  fulfillmentType: 'pickup' | 'delivery';
+  deliveryAddress?: string;
+  branch: BakeryBranch | '';
+  additionalInstructions?: string;
+  status: BulkEnquiryStatus;
+  quotedPrice?: number;
+  quotationNote?: string;
+  convertedOrderId?: string;
+  convertedOrderNumber?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export interface ProductBroadcast {
   id: string;
   productId: string;
   productName: string;
   productImage?: string;
   productPrice: number;
+  kind?: 'product' | 'offer' | 'promotion' | 'announcement';
+  audience?: BroadcastAudience;
+  message?: string;
+  campaignId?: string;
+  eligibleCount?: number;
+  skippedDuplicates?: number;
   recipientCount: number;
   sentBy: string;
   status: 'sent' | 'partial';
@@ -496,4 +686,5 @@ export type AppView =
   | 'notifications'
   | 'owner'
   | 'kitchen'
-  | 'login';
+  | 'login'
+  | 'activate-staff';

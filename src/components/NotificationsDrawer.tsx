@@ -71,6 +71,10 @@ export function NotificationsDrawer({
           ) : (
             notifications.map((n) => {
               const isNewProduct = n.type === 'new_product';
+              const isPromoOrOffer =
+                n.type === 'festival_promotion' ||
+                n.type === 'announcement' ||
+                n.type === 'offer_broadcast';
               const isReminder = n.type === 'deadline_reminder' || n.type === 'overdue_alert';
 
               const handleClick = () => {
@@ -92,11 +96,11 @@ export function NotificationsDrawer({
                     !n.isRead ? 'bg-[#FFF7F8]' : 'bg-white'
                   }`}
                 >
-                  {isNewProduct && n.productImage ? (
+                  {(isNewProduct || isPromoOrOffer) && n.productImage ? (
                     <div className="w-14 h-14 rounded-lg overflow-hidden bg-[#FFDBE2]/50 shrink-0 border border-[#F4C4CF]">
                       <SafeImage
                         src={n.productImage}
-                        alt={n.productName || 'New product'}
+                        alt={n.productName || 'Cake Plus update'}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -107,12 +111,12 @@ export function NotificationsDrawer({
                           ? 'bg-[#FEF2F2] text-[#E34F4D]'
                           : isReminder
                             ? 'bg-[#FFFBEB] text-[#B45309]'
-                            : isNewProduct
+                            : isNewProduct || isPromoOrOffer
                               ? 'bg-[#F0FDF4] text-[#2F5E4E]'
                               : 'bg-[#FFDBE2]/60 text-[#303030]'
                       }`}
                     >
-                      {isNewProduct ? (
+                      {isNewProduct || isPromoOrOffer ? (
                         <Sparkles className="w-4 h-4" />
                       ) : isReminder ? (
                         <Clock className="w-4 h-4" />

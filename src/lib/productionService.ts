@@ -16,6 +16,7 @@ import {
 import { jsPDF } from 'jspdf';
 import { auth, db, handleFirestoreError, OperationType, OWNER_INBOX_UID } from './firebase';
 import {
+  isKitchenRole,
   type AuditLogType,
   type BakeryBranch,
   type EmployeeHistoryRecord,
@@ -177,7 +178,7 @@ export async function assignOrderToMultipleStaff(params: {
     const resolvedUid =
       s.linkedUid ||
       users.find(
-        (u) => u.role === 'kitchen' && u.email.toLowerCase() === s.email.toLowerCase()
+        (u) => isKitchenRole(u.role) && u.email.toLowerCase() === s.email.toLowerCase()
       )?.uid ||
       '';
     return {

@@ -46,13 +46,18 @@ service cloud.firestore {
     function isKitchenRoleDoc() {
       return isVerifiedUser() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        callerUserDoc().role == 'kitchen' &&
+        callerUserDoc().role in ['kitchen', 'kitchen_staff'] &&
         (!('employmentStatus' in callerUserDoc()) || callerUserDoc().employmentStatus != 'Inactive') &&
         (!('sessionValidAfter' in callerUserDoc()) || request.auth.token.auth_time >= callerUserDoc().sessionValidAfter);
     }
 
     function isKitchenStaff() {
       return isOwner() || isKitchenRoleDoc();
+    }
+
+    function isCustomerOwnOrderAllowed() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        callerUserDoc().role == 'customer';
     }
 
     function callerBranch() {
@@ -133,9 +138,9 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'name', 'email', 'phone', 'role',
-          'branch', 'employmentStatus', 'currentEmployeeId', 'staffSlotId',
-          'sessionValidAfter', 'mustChangePassword', 'joinedAt', 'accessRevokedAt',
+          'uid', 'name', 'email', 'phone', 'dateOfBirth', 'role',
+          'branch', 'jobRole', 'employmentStatus', 'currentEmployeeId', 'staffSlotId',
+          'inviteHash', 'sessionValidAfter', 'mustChangePassword', 'joinedAt', 'accessRevokedAt',
           'notifyNewProducts', 'notifyOrderUpdates', 'notifyReminders',
           'createdAt', 'updatedAt'
         ]) &&
@@ -143,11 +148,14 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         isOptionalString(data, 'phone', 32) &&
-        data.role in ['customer', 'kitchen', 'owner'] &&
+        (!('dateOfBirth' in data) || (data.dateOfBirth is string && (data.dateOfBirth == '' || (data.dateOfBirth.size() == 10 && data.dateOfBirth.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))))) &&
+        data.role in ['customer', 'kitchen', 'kitchen_staff', 'owner'] &&
         (!('branch' in data) || isValidBranchValue(data.branch)) &&
+        isOptionalString(data, 'jobRole', 100) &&
         (!('employmentStatus' in data) || data.employmentStatus in ['Active', 'Leaving', 'Inactive']) &&
         isOptionalString(data, 'currentEmployeeId', 128) &&
         isOptionalString(data, 'staffSlotId', 128) &&
+        isOptionalString(data, 'inviteHash', 64) &&
         isOptionalNumber(data, 'sessionValidAfter', 0, 9999999999) &&
         isOptionalBool(data, 'mustChangePassword') &&
         (!('joinedAt' in data) || data.joinedAt is timestamp) &&
@@ -188,10 +196,11 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'email', 'slotEmail', 'phone', 'branch', 'specialty',
+          'name', 'email', 'slotEmail', 'phone', 'branch', 'jobRole', 'specialty',
           'skills', 'experienceYears', 'tierCakeExperience',
           'completedOrdersCount', 'maxActiveOrders', 'shift', 'status',
-          'employmentStatus', 'currentEmployeeId', 'linkedUid',
+          'employmentStatus', 'accountStatus', 'pendingInviteHash',
+          'inviteExpiresAt', 'lastInvitedAt', 'currentEmployeeId', 'linkedUid',
           'joinedAt', 'sessionValidAfter', 'mustChangePassword',
           'passwordResetSentAt', 'createdAt', 'updatedAt'
         ]) &&
@@ -200,6 +209,7 @@ service cloud.firestore {
         isOptionalString(data, 'slotEmail', 160) &&
         isOptionalString(data, 'phone', 32) &&
         (!('branch' in data) || isValidBranchValue(data.branch)) &&
+        isOptionalString(data, 'jobRole', 100) &&
         data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 100 &&
         isOptionalStringList(data, 'skills', 15) &&
         isOptionalNumber(data, 'experienceYears', 0, 60) &&
@@ -209,12 +219,75 @@ service cloud.firestore {
         data.shift is string && data.shift.size() >= 2 && data.shift.size() <= 60 &&
         data.status in ['active', 'off_duty'] &&
         (!('employmentStatus' in data) || data.employmentStatus in ['Active', 'Leaving', 'Inactive']) &&
+        (!('accountStatus' in data) || data.accountStatus in ['Pending Invitation', 'Active', 'Deactivated']) &&
+        isOptionalString(data, 'pendingInviteHash', 64) &&
+        (!('inviteExpiresAt' in data) || data.inviteExpiresAt == null || data.inviteExpiresAt is timestamp) &&
+        (!('lastInvitedAt' in data) || data.lastInvitedAt == null || data.lastInvitedAt is timestamp) &&
         isOptionalString(data, 'currentEmployeeId', 128) &&
         isOptionalString(data, 'linkedUid', 128) &&
         (!('joinedAt' in data) || data.joinedAt is timestamp) &&
         isOptionalNumber(data, 'sessionValidAfter', 0, 9999999999) &&
         isOptionalBool(data, 'mustChangePassword') &&
         (!('passwordResetSentAt' in data) || data.passwordResetSentAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvitation(data) {
+      return data.keys().hasAll([
+          'staffSlotId', 'name', 'email', 'branch', 'jobRole', 'role',
+          'status', 'used', 'expiresAt', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'staffSlotId', 'currentEmployeeId', 'name', 'email', 'phone',
+          'branch', 'jobRole', 'role', 'status', 'used', 'expiresAt',
+          'createdBy', 'activatedByUid', 'activatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.staffSlotId is string && data.staffSlotId.size() >= 1 && data.staffSlotId.size() <= 128 &&
+        isOptionalString(data, 'currentEmployeeId', 128) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'phone', 32) &&
+        data.branch in ['Nallur', 'Pooluvapatti', 'Sathya Colony'] &&
+        data.jobRole is string && data.jobRole.size() >= 2 && data.jobRole.size() <= 100 &&
+        data.role == 'kitchen_staff' &&
+        data.status in ['Pending Invitation', 'Activated', 'Revoked', 'Expired'] &&
+        data.used is bool &&
+        data.expiresAt is timestamp &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        isOptionalString(data, 'activatedByUid', 128) &&
+        (!('activatedAt' in data) || data.activatedAt == null || data.activatedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKitchenReport(data) {
+      return data.keys().hasAll([
+          'reportType', 'severity', 'title', 'description', 'branch',
+          'reportedByUid', 'reportedByName', 'reportedByEmail', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reportType', 'severity', 'title', 'description', 'branch',
+          'orderId', 'orderNumber', 'itemName',
+          'reportedByUid', 'reportedByName', 'reportedByEmail', 'reportedByEmployeeId',
+          'status', 'ownerNote', 'resolvedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.reportType in ['shortage', 'equipment', 'quality', 'delivery', 'other'] &&
+        data.severity in ['low', 'medium', 'high'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        isValidBranchValue(data.branch) &&
+        isOptionalString(data, 'orderId', 128) &&
+        isOptionalString(data, 'orderNumber', 32) &&
+        isOptionalString(data, 'itemName', 120) &&
+        data.reportedByUid is string && data.reportedByUid.size() >= 1 && data.reportedByUid.size() <= 128 &&
+        data.reportedByName is string && data.reportedByName.size() >= 1 && data.reportedByName.size() <= 100 &&
+        data.reportedByEmail is string && data.reportedByEmail.size() >= 3 && data.reportedByEmail.size() <= 160 &&
+        isOptionalString(data, 'reportedByEmployeeId', 128) &&
+        data.status in ['open', 'in_review', 'resolved'] &&
+        isOptionalString(data, 'ownerNote', 600) &&
+        (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -239,7 +312,7 @@ service cloud.firestore {
           'branch', 'assignmentMethod', 'assignedByUid', 'assignedByName', 'assignedAt',
           'staffRequired', 'teamOpenForVolunteers', 'assignedStaffUids', 'assignedMembers',
           'tasksCount', 'tasksCompletedCount', 'finalQualityCheck', 'helpRequested', 'teamClosedAtMs',
-          'kitchenNotes', 'reminderSentTwoDays', 'createdAt', 'updatedAt'
+          'kitchenNotes', 'reminderSentTwoDays', 'bulkEnquiryId', 'createdAt', 'updatedAt'
         ]) &&
         data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 32 &&
         data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
@@ -303,7 +376,7 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'kind', 'dataUrl', 'createdAt']) &&
         data.keys().hasOnly(['ownerId', 'kind', 'dataUrl', 'fileName', 'createdAt']) &&
         data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
-        data.kind in ['product', 'custom_cake'] &&
+        data.kind in ['product', 'custom_cake', 'promotion', 'announcement', 'bulk_enquiry'] &&
         data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 450000 &&
         isOptionalString(data, 'fileName', 140) &&
         data.createdAt is timestamp;
@@ -320,8 +393,8 @@ service cloud.firestore {
           'orderId', 'orderNumber', 'isRead', 'dedupeKey', 'createdAt'
         ]) &&
         data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
-        data.recipientRole in ['customer', 'kitchen', 'owner'] &&
-        data.type in ['new_product', 'order_status', 'new_order', 'deadline_reminder', 'overdue_alert', 'team_open', 'team_filled', 'help_requested'] &&
+        data.recipientRole in ['customer', 'kitchen', 'kitchen_staff', 'owner'] &&
+        data.type in ['new_product', 'order_status', 'new_order', 'deadline_reminder', 'overdue_alert', 'team_open', 'team_filled', 'help_requested', 'offer_broadcast', 'festival_promotion', 'announcement', 'bulk_enquiry'] &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
         isOptionalString(data, 'productId', 128) &&
@@ -342,16 +415,127 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'productId', 'productName', 'productImage', 'productPrice',
+          'kind', 'audience', 'message', 'campaignId',
+          'eligibleCount', 'skippedDuplicates',
           'recipientCount', 'sentBy', 'status', 'sentAt'
         ]) &&
         data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
         data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140 &&
         isOptionalString(data, 'productImage', 500) &&
         data.productPrice is number && data.productPrice >= 0 && data.productPrice <= 100000 &&
+        (!('kind' in data) || data.kind in ['product', 'offer', 'promotion', 'announcement']) &&
+        (!('audience' in data) || data.audience in ['all_customers', 'New', 'Regular', 'Repeat', 'VIP']) &&
+        isOptionalString(data, 'message', 500) &&
+        isOptionalString(data, 'campaignId', 128) &&
+        isOptionalNumber(data, 'eligibleCount', 0, 100000) &&
+        isOptionalNumber(data, 'skippedDuplicates', 0, 100000) &&
         data.recipientCount is number && data.recipientCount >= 0 && data.recipientCount <= 100000 &&
         data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 128 &&
         data.status in ['sent', 'partial'] &&
         data.sentAt is timestamp;
+    }
+
+    function isValidBroadcastCampaign(data) {
+      return data.keys().hasAll([
+          'kind', 'title', 'description', 'status', 'audience',
+          'mediaType', 'showOnStorefront', 'eligibleCount',
+          'notificationsCreated', 'skippedDuplicates',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'kind', 'title', 'description', 'festival', 'offerDetails',
+          'validFrom', 'validUntil', 'scheduledFor', 'status', 'audience',
+          'mediaType', 'mediaUrl', 'mediaImageId', 'mediaFileName', 'mediaMimeType',
+          'showOnStorefront', 'eligibleCount', 'notificationsCreated',
+          'skippedDuplicates', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.kind in ['promotion', 'announcement'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1200 &&
+        isOptionalString(data, 'festival', 60) &&
+        isOptionalString(data, 'offerDetails', 500) &&
+        isOptionalString(data, 'validFrom', 20) &&
+        isOptionalString(data, 'validUntil', 20) &&
+        isOptionalString(data, 'scheduledFor', 20) &&
+        data.status in ['draft', 'scheduled', 'published', 'archived'] &&
+        data.audience in ['all_customers', 'New', 'Regular', 'Repeat', 'VIP'] &&
+        data.mediaType in ['none', 'image', 'pdf'] &&
+        isOptionalString(data, 'mediaUrl', 1000) &&
+        isOptionalString(data, 'mediaImageId', 128) &&
+        isOptionalString(data, 'mediaFileName', 160) &&
+        isOptionalString(data, 'mediaMimeType', 100) &&
+        data.showOnStorefront is bool &&
+        data.eligibleCount is number && data.eligibleCount >= 0 && data.eligibleCount <= 100000 &&
+        data.notificationsCreated is number && data.notificationsCreated >= 0 && data.notificationsCreated <= 100000 &&
+        data.skippedDuplicates is number && data.skippedDuplicates >= 0 && data.skippedDuplicates <= 100000 &&
+        (!('publishedAt' in data) || data.publishedAt is timestamp) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBulkEnquiry(data) {
+      return data.keys().hasAll([
+          'enquiryNumber', 'customerId', 'customerName', 'contactEmail', 'contactPhone',
+          'occasion', 'requiredWeight', 'quantity', 'flavour', 'shape',
+          'designRequirements', 'requiredDate', 'requiredTime',
+          'fulfillmentType', 'branch', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enquiryNumber', 'customerId', 'customerName', 'organisationName',
+          'contactEmail', 'contactPhone', 'occasion', 'requiredWeight', 'quantity',
+          'flavour', 'shape', 'designRequirements', 'brandingMessage',
+          'referenceImageId', 'referenceImageUrl', 'requiredDate', 'requiredTime',
+          'fulfillmentType', 'deliveryAddress', 'branch', 'additionalInstructions',
+          'status', 'quotedPrice', 'quotationNote', 'convertedOrderId',
+          'convertedOrderNumber', 'createdAt', 'updatedAt'
+        ]) &&
+        data.enquiryNumber is string && data.enquiryNumber.size() >= 2 && data.enquiryNumber.size() <= 32 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        isOptionalString(data, 'organisationName', 140) &&
+        data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 160 &&
+        data.contactPhone is string && data.contactPhone.size() >= 3 && data.contactPhone.size() <= 32 &&
+        data.occasion is string && data.occasion.size() >= 1 && data.occasion.size() <= 100 &&
+        data.requiredWeight is string && data.requiredWeight.size() >= 1 && data.requiredWeight.size() <= 40 &&
+        data.quantity is number && data.quantity >= 1 && data.quantity <= 1000 &&
+        data.flavour is string && data.flavour.size() >= 1 && data.flavour.size() <= 100 &&
+        data.shape is string && data.shape.size() >= 1 && data.shape.size() <= 80 &&
+        data.designRequirements is string && data.designRequirements.size() >= 1 && data.designRequirements.size() <= 1000 &&
+        isOptionalString(data, 'brandingMessage', 300) &&
+        isOptionalString(data, 'referenceImageId', 128) &&
+        isOptionalString(data, 'referenceImageUrl', 500) &&
+        data.requiredDate is string && data.requiredDate.size() >= 8 && data.requiredDate.size() <= 20 &&
+        data.requiredTime is string && data.requiredTime.size() >= 1 && data.requiredTime.size() <= 20 &&
+        data.fulfillmentType in ['pickup', 'delivery'] &&
+        isOptionalString(data, 'deliveryAddress', 400) &&
+        isValidBranchValue(data.branch) &&
+        isOptionalString(data, 'additionalInstructions', 800) &&
+        data.status in ['new', 'reviewing', 'quoted', 'accepted', 'rejected', 'converted'] &&
+        isOptionalNumber(data, 'quotedPrice', 0, 500000) &&
+        isOptionalString(data, 'quotationNote', 600) &&
+        isOptionalString(data, 'convertedOrderId', 128) &&
+        isOptionalString(data, 'convertedOrderNumber', 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerCrm(data) {
+      return data.keys().hasAll([
+          'uid', 'customerNotes', 'complaintNotes', 'preferences',
+          'allergens', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'customerNotes', 'complaintNotes', 'preferences',
+          'allergens', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.customerNotes is string && data.customerNotes.size() <= 1000 &&
+        data.complaintNotes is string && data.complaintNotes.size() <= 1000 &&
+        data.preferences is string && data.preferences.size() <= 600 &&
+        data.allergens is string && data.allergens.size() <= 600 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
     }
 
     match /test/connection {
@@ -392,23 +576,46 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+      allow get: if isValidId(uid) && (
+        (isSignedIn() && request.auth.uid == uid) ||
+        isOwner()
+      );
       allow list: if isVerifiedUser() && isOwner();
 
       allow create: if isValidId(uid) &&
-        isVerifiedUser() &&
+        isSignedIn() &&
         isValidUserProfile(incoming()) &&
         incoming().uid == uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          (request.auth.uid == uid && incoming().email == request.auth.token.email && incoming().role == 'customer') ||
-          (request.auth.uid == uid && isBootstrappedOwner() && incoming().role == 'owner') ||
+          (request.auth.uid == uid && incoming().email.lower() == request.auth.token.email.lower() && incoming().role == 'customer') ||
+          (
+            request.auth.uid == uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().role == 'kitchen_staff' &&
+            'inviteHash' in incoming() &&
+            incoming().inviteHash is string &&
+            incoming().inviteHash.size() == 64 &&
+            incoming().inviteHash.matches('^[a-f0-9]{64}$') &&
+            exists(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)) &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.email.lower() == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.status == 'Pending Invitation' &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.used == false &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.expiresAt > request.time &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.used == true &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.status == 'Activated' &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.activatedByUid == request.auth.uid &&
+            incoming().branch == get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.branch &&
+            incoming().staffSlotId == get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.staffSlotId &&
+            incoming().jobRole == get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.jobRole
+          ) ||
+          (isVerifiedUser() && request.auth.uid == uid && isBootstrappedOwner() && incoming().role == 'owner') ||
           isOwner()
         );
 
       allow update: if isValidId(uid) &&
-        isVerifiedUser() &&
+        isSignedIn() &&
         isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().email == existing().email &&
@@ -418,8 +625,8 @@ service cloud.firestore {
           (
             isOwner() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'phone', 'role', 'branch', 'employmentStatus',
-              'currentEmployeeId', 'staffSlotId', 'sessionValidAfter',
+              'name', 'phone', 'dateOfBirth', 'role', 'branch', 'jobRole', 'employmentStatus',
+              'currentEmployeeId', 'staffSlotId', 'inviteHash', 'sessionValidAfter',
               'mustChangePassword', 'joinedAt', 'accessRevokedAt',
               'notifyNewProducts', 'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
             ])
@@ -428,37 +635,69 @@ service cloud.firestore {
             request.auth.uid == uid &&
             incoming().role == existing().role &&
             (
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'name', 'phone', 'notifyNewProducts',
-                'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
-              ]) ||
               (
+                (existing().role == 'customer' || isVerifiedUser()) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'phone', 'dateOfBirth', 'notifyNewProducts',
+                  'notifyOrderUpdates', 'notifyReminders', 'updatedAt'
+                ])
+              ) ||
+              (
+                isVerifiedUser() &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'mustChangePassword', 'updatedAt'
                 ]) &&
                 incoming().mustChangePassword == false
               )
             )
+          ) ||
+          (
+            // Invite-backed conversion: existing Customer redeeming an unexpired, single-use
+            // Owner-issued Kitchen Staff invitation matching their exact authenticated email.
+            request.auth.uid == uid &&
+            existing().role == 'customer' &&
+            incoming().role == 'kitchen_staff' &&
+            incoming().employmentStatus == 'Active' &&
+            incoming().dateOfBirth == '' &&
+            incoming().notifyNewProducts == false &&
+            incoming().inviteHash is string &&
+            incoming().inviteHash.size() == 64 &&
+            incoming().inviteHash.matches('^[a-f0-9]{64}$') &&
+            exists(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)) &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.email.lower() == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.status == 'Pending Invitation' &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.used == false &&
+            get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.expiresAt > request.time &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.used == true &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.status == 'Activated' &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.activatedByUid == request.auth.uid &&
+            incoming().branch == get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.branch &&
+            incoming().staffSlotId == get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.staffSlotId &&
+            incoming().jobRole == get(/databases/$(database)/documents/staffInvitations/$(incoming().inviteHash)).data.jobRole &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'phone', 'dateOfBirth', 'role', 'branch', 'jobRole', 'employmentStatus',
+              'currentEmployeeId', 'staffSlotId', 'inviteHash', 'joinedAt',
+              'mustChangePassword', 'notifyNewProducts', 'notifyOrderUpdates',
+              'notifyReminders', 'updatedAt'
+            ])
           )
         );
 
       allow delete: if isValidId(uid) && isOwner();
 
       match /addresses/{addressId} {
-        allow get: if isValidId(uid) && isValidId(addressId) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
-        allow list: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+        allow get: if isValidId(uid) && isValidId(addressId) && ((isSignedIn() && request.auth.uid == uid) || isOwner());
+        allow list: if isValidId(uid) && ((isSignedIn() && request.auth.uid == uid) || isOwner());
 
         allow create: if isValidId(uid) && isValidId(addressId) &&
-          isVerifiedUser() &&
-          (request.auth.uid == uid || isOwner()) &&
+          ((isSignedIn() && request.auth.uid == uid) || isOwner()) &&
           isValidAddress(incoming()) &&
           incoming().ownerId == uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
 
         allow update: if isValidId(uid) && isValidId(addressId) &&
-          isVerifiedUser() &&
-          (request.auth.uid == uid || isOwner()) &&
+          ((isSignedIn() && request.auth.uid == uid) || isOwner()) &&
           isValidAddress(incoming()) &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
@@ -468,7 +707,7 @@ service cloud.firestore {
             'city', 'postalCode', 'instructions', 'isDefault', 'updatedAt'
           ]);
 
-        allow delete: if isValidId(uid) && isValidId(addressId) && isVerifiedUser() && (request.auth.uid == uid || isOwner());
+        allow delete: if isValidId(uid) && isValidId(addressId) && ((isSignedIn() && request.auth.uid == uid) || isOwner());
       }
     }
 
@@ -487,20 +726,146 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
 
       allow update: if isValidId(staffId) &&
-        isOwner() &&
         isValidKitchenStaff(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'email', 'slotEmail', 'phone', 'branch', 'specialty',
-          'skills', 'experienceYears', 'tierCakeExperience',
-          'completedOrdersCount', 'maxActiveOrders', 'shift', 'status',
-          'employmentStatus', 'currentEmployeeId', 'linkedUid',
-          'joinedAt', 'sessionValidAfter', 'mustChangePassword',
-          'passwordResetSentAt', 'updatedAt'
-        ]);
+        (
+          (
+            isOwner() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'email', 'slotEmail', 'phone', 'branch', 'jobRole', 'specialty',
+              'skills', 'experienceYears', 'tierCakeExperience',
+              'completedOrdersCount', 'maxActiveOrders', 'shift', 'status',
+              'employmentStatus', 'accountStatus', 'pendingInviteHash',
+              'inviteExpiresAt', 'lastInvitedAt', 'currentEmployeeId', 'linkedUid',
+              'joinedAt', 'sessionValidAfter', 'mustChangePassword',
+              'passwordResetSentAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedIn() &&
+            'pendingInviteHash' in existing() &&
+            existing().pendingInviteHash is string &&
+            existing().pendingInviteHash.size() == 64 &&
+            existing().pendingInviteHash.matches('^[a-f0-9]{64}$') &&
+            exists(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)) &&
+            get(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.email.lower() == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.status == 'Pending Invitation' &&
+            get(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.used == false &&
+            get(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.expiresAt > request.time &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.used == true &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.status == 'Activated' &&
+            getAfter(/databases/$(database)/documents/staffInvitations/$(existing().pendingInviteHash)).data.activatedByUid == request.auth.uid &&
+            incoming().linkedUid == request.auth.uid &&
+            incoming().accountStatus == 'Active' &&
+            incoming().employmentStatus == 'Active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'linkedUid', 'accountStatus', 'employmentStatus', 'status', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if isValidId(staffId) && isOwner();
+    }
+
+    match /staffInvitations/{tokenHash} {
+      // Only a 256-bit SHA-256 hex digest can be fetched directly; listing is Owner-only.
+      allow get: if isOwner() || (
+        tokenHash is string &&
+        tokenHash.size() == 64 &&
+        tokenHash.matches('^[a-f0-9]{64}$')
+      );
+      allow list: if isOwner();
+
+      allow create: if tokenHash is string &&
+        tokenHash.size() == 64 &&
+        tokenHash.matches('^[a-f0-9]{64}$') &&
+        isOwner() &&
+        isValidStaffInvitation(incoming()) &&
+        incoming().status == 'Pending Invitation' &&
+        incoming().used == false &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if tokenHash is string &&
+        tokenHash.size() == 64 &&
+        tokenHash.matches('^[a-f0-9]{64}$') &&
+        isValidStaffInvitation(incoming()) &&
+        incoming().staffSlotId == existing().staffSlotId &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'used', 'expiresAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedIn() &&
+            existing().status == 'Pending Invitation' &&
+            existing().used == false &&
+            existing().expiresAt > request.time &&
+            request.auth.token.email.lower() == existing().email.lower() &&
+            incoming().used == true &&
+            incoming().status == 'Activated' &&
+            incoming().activatedByUid == request.auth.uid &&
+            incoming().activatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'used', 'status', 'activatedByUid', 'activatedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isOwner();
+    }
+
+    match /kitchenReports/{reportId} {
+      allow get: if isValidId(reportId) && isVerifiedUser() && (
+        isOwner() || (
+          isKitchenRoleDoc() && (
+            existing().reportedByUid == request.auth.uid ||
+            (callerBranch() != '' && existing().branch == callerBranch())
+          )
+        )
+      );
+      allow list: if isVerifiedUser() && (
+        isOwner() || (
+          isKitchenRoleDoc() && (
+            resource.data.reportedByUid == request.auth.uid ||
+            (callerBranch() != '' && resource.data.branch == callerBranch())
+          )
+        )
+      );
+
+      allow create: if isValidId(reportId) &&
+        isVerifiedUser() &&
+        isValidKitchenReport(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isOwner() || (
+            isKitchenRoleDoc() &&
+            incoming().reportedByUid == request.auth.uid &&
+            incoming().status == 'open' &&
+            incoming().branch == callerBranch()
+          )
+        );
+
+      allow update: if isValidId(reportId) &&
+        isOwner() &&
+        isValidKitchenReport(incoming()) &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'ownerNote', 'resolvedAt', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(reportId) && isOwner();
     }
 
     function isAssignedToOrderData(ordData) {
@@ -517,18 +882,18 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && isVerifiedUser() && (
+      allow get: if isValidId(orderId) && isSignedIn() && (
         isOwner() ||
-        existing().customerId == request.auth.uid ||
+        (isCustomerOwnOrderAllowed() && existing().customerId == request.auth.uid) ||
         (isKitchenRoleDoc() && (
           isAssignedToOrderData(existing()) ||
           isOpenForCallerBranch(existing())
         ))
       );
 
-      allow list: if isVerifiedUser() && (
+      allow list: if isSignedIn() && (
         isOwner() ||
-        resource.data.customerId == request.auth.uid ||
+        (isCustomerOwnOrderAllowed() && resource.data.customerId == request.auth.uid) ||
         (isKitchenRoleDoc() && (
           resource.data.assignedStaffUid == request.auth.uid ||
           ('assignedStaffUids' in resource.data && request.auth.uid in resource.data.assignedStaffUids) ||
@@ -544,15 +909,20 @@ service cloud.firestore {
       allow create: if isValidId(orderId) &&
         isVerifiedUser() &&
         isValidOrder(incoming()) &&
-        incoming().customerId == request.auth.uid &&
-        incoming().paymentStatus == 'pending' &&
-        incoming().status == 'Order Received' &&
-        incoming().assignedStaffId == '' &&
-        (!('assignedStaffUid' in incoming()) || incoming().assignedStaffUid == '') &&
-        (!('assignedStaffUids' in incoming()) || incoming().assignedStaffUids.size() == 0) &&
-        incoming().reminderSentTwoDays == false &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          isOwner() ||
+          (
+            incoming().customerId == request.auth.uid &&
+            incoming().paymentStatus == 'pending' &&
+            incoming().status == 'Order Received' &&
+            incoming().assignedStaffId == '' &&
+            (!('assignedStaffUid' in incoming()) || incoming().assignedStaffUid == '') &&
+            (!('assignedStaffUids' in incoming()) || incoming().assignedStaffUids.size() == 0) &&
+            incoming().reminderSentTwoDays == false
+          )
+        );
 
       allow update: if isValidId(orderId) &&
         isVerifiedUser() &&
@@ -759,7 +1129,7 @@ service cloud.firestore {
 
     match /productImages/{imageId} {
       allow get: if isValidId(imageId) && (
-        resource.data.kind == 'product' ||
+        resource.data.kind in ['product', 'promotion', 'announcement'] ||
         (isVerifiedUser() && (isOwner() || isKitchenStaff() || resource.data.ownerId == request.auth.uid))
       );
       allow list: if false;
@@ -769,7 +1139,7 @@ service cloud.firestore {
         isValidProductImage(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
-        (incoming().kind == 'custom_cake' || isOwner());
+        (incoming().kind in ['custom_cake', 'bulk_enquiry'] || isOwner());
 
       allow delete: if isValidId(imageId) && isVerifiedUser() && (
         isOwner() || existing().ownerId == request.auth.uid
@@ -777,14 +1147,14 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId) && isVerifiedUser() && (
-        existing().recipientUid == request.auth.uid ||
-        (isOwner() && existing().recipientRole == 'owner')
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        isOwner() ||
+        existing().recipientUid == request.auth.uid
       );
 
-      allow list: if isVerifiedUser() && (
-        resource.data.recipientUid == request.auth.uid ||
-        (isOwner() && resource.data.recipientRole == 'owner')
+      allow list: if isSignedIn() && (
+        isOwner() ||
+        resource.data.recipientUid == request.auth.uid
       );
 
       allow create: if isValidId(notificationId) &&
@@ -810,11 +1180,19 @@ service cloud.firestore {
             'orderId' in incoming() &&
             exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
             get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerId == request.auth.uid
+          ) ||
+          (
+            incoming().type == 'bulk_enquiry' &&
+            incoming().recipientRole == 'owner' &&
+            incoming().recipientUid == 'owner_inbox' &&
+            'orderId' in incoming() &&
+            exists(/databases/$(database)/documents/bulkEnquiries/$(incoming().orderId)) &&
+            get(/databases/$(database)/documents/bulkEnquiries/$(incoming().orderId)).data.customerId == request.auth.uid
           )
         );
 
       allow update: if isValidId(notificationId) &&
-        isVerifiedUser() &&
+        isSignedIn() &&
         isValidNotification(incoming()) &&
         incoming().dedupeKey == existing().dedupeKey &&
         incoming().recipientUid == existing().recipientUid &&
@@ -825,7 +1203,7 @@ service cloud.firestore {
           (isOwner() && existing().recipientRole == 'owner')
         );
 
-      allow delete: if isValidId(notificationId) && isVerifiedUser() && (
+      allow delete: if isValidId(notificationId) && isSignedIn() && (
         isOwner() || existing().recipientUid == request.auth.uid
       );
     }
@@ -849,6 +1227,78 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['recipientCount', 'status', 'sentAt']);
 
       allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /customerCrm/{uid} {
+      allow get: if isValidId(uid) && isOwner();
+      allow list: if isOwner();
+
+      allow create, update: if isValidId(uid) &&
+        isOwner() &&
+        isValidCustomerCrm(incoming()) &&
+        incoming().uid == uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(uid) && isOwner();
+    }
+
+    match /broadcastCampaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && (
+        isOwner() ||
+        (resource.data.status == 'published' && resource.data.showOnStorefront == true)
+      );
+      allow list: if isOwner() || (
+        resource.data.status == 'published' && resource.data.showOnStorefront == true
+      );
+
+      allow create: if isValidId(campaignId) &&
+        isOwner() &&
+        isValidBroadcastCampaign(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(campaignId) &&
+        isOwner() &&
+        isValidBroadcastCampaign(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(campaignId) && isOwner();
+    }
+
+    match /bulkEnquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isVerifiedUser() && (
+        isOwner() || existing().customerId == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isOwner() || resource.data.customerId == request.auth.uid
+      );
+
+      allow create: if isValidId(enquiryId) &&
+        isVerifiedUser() &&
+        isValidBulkEnquiry(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isOwner() || (
+            incoming().customerId == request.auth.uid &&
+            incoming().status == 'new' &&
+            !('convertedOrderId' in incoming())
+          )
+        );
+
+      allow update: if isValidId(enquiryId) &&
+        isOwner() &&
+        isValidBulkEnquiry(incoming()) &&
+        incoming().customerId == existing().customerId &&
+        incoming().enquiryNumber == existing().enquiryNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(enquiryId) && isOwner();
     }
 
     match /settings/{settingId} {

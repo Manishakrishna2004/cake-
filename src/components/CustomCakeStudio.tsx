@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'rea
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -27,6 +28,7 @@ import type {
   Product,
   UserProfile,
 } from '../types/bakery';
+import { BulkEnquiryModal } from './BulkEnquiryModal';
 import { SafeImage } from './SafeImage';
 
 interface CustomCakeStudioProps {
@@ -228,6 +230,7 @@ export function CustomCakeStudio({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<string | null>(null);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const inspirationCakes = useMemo(() => {
     return products
@@ -559,6 +562,16 @@ export function CustomCakeStudio({
               <span>0.5 Kg to 5 Kg &amp; Multi-Tier</span>
               <span className="text-[#F4C4CF]">•</span>
               <span>Owner-Confirmed Fair Quote</span>
+            </div>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(true)}
+                className="inline-flex items-center gap-2 text-xs font-semibold text-[#E34F4D] bg-white border border-[#F4C4CF] hover:border-[#E34F4D] px-4 py-2.5 rounded-xl cursor-pointer transition-colors"
+              >
+                <Building2 className="w-4 h-4" />
+                Need a Bulk or Institutional Cake (10–50 KG)? Request Quote
+              </button>
             </div>
           </div>
 
@@ -1943,6 +1956,16 @@ export function CustomCakeStudio({
           </div>
         </div>
       </section>
+
+      <BulkEnquiryModal
+        open={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        userProfile={userProfile}
+        onRequireLogin={onRequireLogin}
+        onSubmitted={(enquiryNumber) =>
+          onOrderCreated(`Bulk enquiry ${enquiryNumber} submitted! We will send a quote soon`)
+        }
+      />
     </div>
   );
 }

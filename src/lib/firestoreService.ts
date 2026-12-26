@@ -7,6 +7,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -25,8 +26,9 @@ import {
 } from './firebase';
 import { CAKEPLUS_CATALOG_PRODUCTS, DEFAULT_CUSTOM_CAKE_OPTIONS } from './seedData';
 import { daysUntilDate, formatCurrency } from './dateUtils';
-import type {
-  Address,
+import {
+  isKitchenRole,
+  type Address,
   BakeryNotification,
   CustomCakeOptionsConfig,
   CustomCakeSpec,
@@ -45,46 +47,96 @@ function makeSafeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
+const inFlightProfiles = new Map<string, Promise<UserProfile>>();
+
 export async function ensureUserProfile(
   uid: string,
   email: string,
-  displayName: string
+  displayName: string,
+  initialData?: { phone?: string; dateOfBirth?: string }
 ): Promise<UserProfile> {
-  const ref = doc(db, 'users', uid);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        return snap.data() as UserProfile;
+  const existingFlight = inFlightProfiles.get(uid);
+  if (existingFlight && !initialData) {
+    return existingFlight;
+  }
+
+  const run = async (): Promise<UserProfile> => {
+    const ref = doc(db, 'users', uid);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        let createdNew = false;
+        const result = await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (snap.exists()) {
+            const existing = snap.data() as UserProfile;
+            if (existing.role === 'customer' && initialData) {
+              const patch: { phone?: string; dateOfBirth?: string } = {};
+              const cleanPhone = (initialData.phone ?? '').trim().slice(0, 32);
+              const cleanDob = (initialData.dateOfBirth ?? '').trim().slice(0, 10);
+              if (!existing.phone?.trim() && cleanPhone) patch.phone = cleanPhone;
+              if (!existing.dateOfBirth?.trim() && cleanDob) patch.dateOfBirth = cleanDob;
+              if (Object.keys(patch).length > 0) {
+                tx.update(ref, { ...patch, updatedAt: serverTimestamp() });
+                return { ...existing, ...patch };
+              }
+            }
+            return existing;
+          }
+          createdNew = true;
+          const isOwnerAccount = email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+          const profilePayload = {
+            uid,
+            name: (displayName || email.split('@')[0] || 'Cake Plus Guest').slice(0, 100),
+            email: email.trim().slice(0, 160),
+            phone: (initialData?.phone ?? '').trim().slice(0, 32),
+            dateOfBirth: (initialData?.dateOfBirth ?? '').trim().slice(0, 10),
+            role: (isOwnerAccount ? 'owner' : 'customer') as UserRole,
+            notifyNewProducts: true,
+            notifyOrderUpdates: true,
+            notifyReminders: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          tx.set(ref, profilePayload);
+          return {
+            ...profilePayload,
+            createdAt: null,
+            updatedAt: null,
+          } as UserProfile;
+        });
+        if (createdNew) {
+          const committed = await getDoc(ref);
+          if (committed.exists()) return committed.data() as UserProfile;
+        }
+        return result;
+      } catch (err) {
+        if (attempt === 0 && isTransientFirestoreError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          continue;
+        }
+        if (isTransientFirestoreError(err)) {
+          throw err;
+        }
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
       }
-      const isOwnerAccount = email.toLowerCase() === OWNER_EMAIL.toLowerCase();
-      const profilePayload = {
-        uid,
-        name: (displayName || email.split('@')[0] || 'Cake Plus Guest').slice(0, 100),
-        email: email.slice(0, 160),
-        phone: '',
-        role: (isOwnerAccount ? 'owner' : 'customer') as UserRole,
-        notifyNewProducts: true,
-        notifyOrderUpdates: true,
-        notifyReminders: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      await setDoc(ref, profilePayload);
-      const created = await getDoc(ref);
-      return created.data() as UserProfile;
-    } catch (err) {
-      if (attempt === 0 && isTransientFirestoreError(err)) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        continue;
-      }
-      if (isTransientFirestoreError(err)) {
-        throw err;
-      }
-      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+    }
+    handleFirestoreError(new Error('Unable to reach Firestore'), OperationType.WRITE, `users/${uid}`);
+  };
+
+  if (existingFlight) {
+    // Wait for prior profile creation to settle before applying initialData patch
+    await existingFlight.catch(() => {});
+  }
+
+  const promise = run();
+  inFlightProfiles.set(uid, promise);
+  try {
+    return await promise;
+  } finally {
+    if (inFlightProfiles.get(uid) === promise) {
+      inFlightProfiles.delete(uid);
     }
   }
-  handleFirestoreError(new Error('Unable to reach Firestore'), OperationType.WRITE, `users/${uid}`);
 }
 
 export async function updateUserProfile(
@@ -94,11 +146,13 @@ export async function updateUserProfile(
       UserProfile,
       | 'name'
       | 'phone'
+      | 'dateOfBirth'
       | 'notifyNewProducts'
       | 'notifyOrderUpdates'
       | 'notifyReminders'
       | 'role'
       | 'branch'
+      | 'jobRole'
       | 'employmentStatus'
       | 'currentEmployeeId'
       | 'staffSlotId'
@@ -112,11 +166,13 @@ export async function updateUserProfile(
     const safePatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
     if (patch.name !== undefined) safePatch.name = patch.name.trim().slice(0, 100);
     if (patch.phone !== undefined) safePatch.phone = patch.phone.trim().slice(0, 32);
+    if (patch.dateOfBirth !== undefined) safePatch.dateOfBirth = patch.dateOfBirth.trim().slice(0, 10);
     if (patch.notifyNewProducts !== undefined) safePatch.notifyNewProducts = patch.notifyNewProducts;
     if (patch.notifyOrderUpdates !== undefined) safePatch.notifyOrderUpdates = patch.notifyOrderUpdates;
     if (patch.notifyReminders !== undefined) safePatch.notifyReminders = patch.notifyReminders;
     if (patch.role !== undefined) safePatch.role = patch.role;
     if (patch.branch !== undefined) safePatch.branch = patch.branch;
+    if (patch.jobRole !== undefined) safePatch.jobRole = patch.jobRole.trim().slice(0, 100);
     if (patch.employmentStatus !== undefined) safePatch.employmentStatus = patch.employmentStatus;
     if (patch.currentEmployeeId !== undefined) safePatch.currentEmployeeId = patch.currentEmployeeId;
     if (patch.staffSlotId !== undefined) safePatch.staffSlotId = patch.staffSlotId;
@@ -179,11 +235,18 @@ export async function deleteAddress(uid: string, addressId: string): Promise<voi
 
 export async function uploadCompressedImage(
   ownerId: string,
-  kind: 'product' | 'custom_cake',
+  kind: 'product' | 'custom_cake' | 'promotion' | 'announcement' | 'bulk_enquiry',
   dataUrl: string,
   fileName: string
 ): Promise<string> {
-  const imageId = makeSafeId(kind === 'product' ? 'pimg' : 'cimg');
+  const prefixMap: Record<typeof kind, string> = {
+    product: 'pimg',
+    custom_cake: 'cimg',
+    promotion: 'promo',
+    announcement: 'ann',
+    bulk_enquiry: 'bulk',
+  };
+  const imageId = makeSafeId(prefixMap[kind]);
   try {
     await setDoc(doc(db, 'productImages', imageId), {
       ownerId,
@@ -339,16 +402,32 @@ export async function broadcastNewProductNotification(
       .map((d) => d.data() as UserProfile)
       .filter((u) => u.notifyNewProducts !== false);
 
+    // Check existing notifications for this product to prevent and count duplicates
+    const existingNotifSnap = await getDocs(
+      query(collection(db, 'notifications'), where('productId', '==', productId), limit(500))
+    );
+    const existingKeys = new Set<string>();
+    existingNotifSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (data.type === 'new_product' && data.recipientUid) {
+        existingKeys.add(String(data.recipientUid));
+      }
+    });
+
+    const eligibleCount = targets.length;
+    const toCreate = targets.filter((u) => !existingKeys.has(u.uid));
+    const skippedDuplicates = eligibleCount - toCreate.length;
+
     let sent = 0;
-    for (let i = 0; i < targets.length; i += 400) {
-      const chunk = targets.slice(i, i + 400);
+    for (let i = 0; i < toCreate.length; i += 400) {
+      const chunk = toCreate.slice(i, i + 400);
       const batch = writeBatch(db);
       for (const user of chunk) {
         const dedupeKey = `new_product_${productId}_${user.uid}`;
         const notifRef = doc(db, 'notifications', dedupeKey);
         batch.set(notifRef, {
           recipientUid: user.uid,
-          recipientRole: user.role === 'owner' ? 'owner' : user.role === 'kitchen' ? 'kitchen' : 'customer',
+          recipientRole: user.role === 'owner' ? 'owner' : isKitchenRole(user.role) ? 'kitchen_staff' : 'customer',
           type: 'new_product' as NotificationType,
           title: `New at Cake+: ${productName}`.slice(0, 160),
           message: `Just added to Cake Plus for ${formatCurrency(productPrice)}. Tap to view details and order.`.slice(0, 500),
@@ -370,6 +449,9 @@ export async function broadcastNewProductNotification(
       productName: productName.slice(0, 140),
       productImage: productImage.slice(0, 500),
       productPrice: Number(productPrice),
+      kind: 'product',
+      eligibleCount,
+      skippedDuplicates,
       recipientCount: sent,
       sentBy: ownerUid,
       status: 'sent',
@@ -891,7 +973,7 @@ export async function fetchBroadcastHistory(): Promise<ProductBroadcast[]> {
 
 export async function fetchAllUsers(): Promise<UserProfile[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const snap = await getDocs(query(collection(db, 'users'), limit(500)));
     return snap.docs.map((d) => d.data() as UserProfile);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'users');

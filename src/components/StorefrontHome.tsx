@@ -18,17 +18,20 @@ import { CAKEPLUS_BRAND, PRODUCTS_PAGE_CATEGORIES } from '../lib/cakeplusBrand';
 import { formatCurrency } from '../lib/dateUtils';
 import type { AppView, Product } from '../types/bakery';
 import { SafeImage } from './SafeImage';
+import { CustomerCampaignsSection } from './CustomerCampaignsSection';
 
 interface StorefrontHomeProps {
   products: Product[];
   onNavigate: (view: AppView, category?: string) => void;
   onSelectProduct: (product: Product) => void;
+  onToast?: (message: string) => void;
 }
 
 export function StorefrontHome({
   products,
   onNavigate,
   onSelectProduct,
+  onToast,
 }: StorefrontHomeProps) {
   const [slideIdx, setSlideIdx] = useState(0);
   const slides = CAKEPLUS_BRAND.heroSlides;
@@ -543,6 +546,9 @@ export function StorefrontHome({
           </div>
         </div>
       </section>
+
+      {/* Published Festival Promotions, Brochures & Announcements */}
+      <CustomerCampaignsSection onToast={(msg) => onToast?.(msg)} />
     </div>
   );
 }
