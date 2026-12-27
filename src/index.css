@@ -99,7 +99,7 @@
 }
 
 .cp-hero-track-animated {
-  transition: transform 1500ms ease-in-out;
+  transition: transform 900ms ease-in-out;
 }
 
 .cp-hero-track-instant {

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type TransitionEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type TransitionEvent,
+} from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { HeroSliderLegacyBackup, type HeroSlideItem } from './HeroSliderLegacyBackup';
 
@@ -9,8 +17,8 @@ import { HeroSliderLegacyBackup, type HeroSlideItem } from './HeroSliderLegacyBa
  */
 export const ENABLE_HERO_SLIDER_ANIMATION = true;
 
-const HERO_HOLD_DURATION_MS = 4500;
-const HERO_SLIDE_DURATION_MS = 1500;
+const HERO_HOLD_DURATION_MS = 3000;
+const HERO_SLIDE_DURATION_MS = 900;
 
 interface HeroSliderAnimatedProps {
   slides: readonly HeroSlideItem[];
@@ -37,17 +45,29 @@ function HeroSlidingTrack({ slides }: HeroSliderAnimatedProps) {
   const [trackIndex, setTrackIndex] = useState(1);
   const [useTransition, setUseTransition] = useState(true);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const trackIndexRef = useRef(1);
   const isTransitioningRef = useRef(false);
   const isHoveredRef = useRef(false);
   const isMountedRef = useRef(true);
   const holdTimerRef = useRef<number | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
   const rafRef1 = useRef<number | null>(null);
   const rafRef2 = useRef<number | null>(null);
   const transitionGenRef = useRef(0);
 
-  const activeDot = ((trackIndex - 1) % count + count) % count;
+  const activeDot = (((trackIndex - 1) % count) + count) % count;
+
+  const isActuallyHovered = useCallback((): boolean => {
+    const el = sectionRef.current;
+    if (!el) return false;
+    try {
+      return el.matches(':hover');
+    } catch {
+      return isHoveredRef.current;
+    }
+  }, []);
 
   const clearHoldTimer = useCallback(() => {
     if (holdTimerRef.current !== null) {
@@ -63,7 +83,11 @@ function HeroSlidingTrack({ slides }: HeroSliderAnimatedProps) {
     }
   }, []);
 
-  const clearRafs = useCallback(() => {
+  const clearSnapTimers = useCallback(() => {
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
     if (rafRef1.current !== null) {
       window.cancelAnimationFrame(rafRef1.current);
       rafRef1.current = null;
@@ -74,71 +98,98 @@ function HeroSlidingTrack({ slides }: HeroSliderAnimatedProps) {
     }
   }, []);
 
+  const clearAllTimers = useCallback(() => {
+    clearHoldTimer();
+    clearFallbackTimer();
+    clearSnapTimers();
+  }, [clearFallbackTimer, clearHoldTimer, clearSnapTimers]);
+
+  // Ref holds the latest slideTo function so timers never capture stale closures.
+  const slideToRef = useRef<(target: number) => void>(() => {});
+
   const scheduleHold = useCallback(
-    (advanceFn: () => void) => {
-      clearHoldTimer();
-      if (!isMountedRef.current || isHoveredRef.current || document.hidden) return;
+    (forceReset = false) => {
+      if (forceReset) {
+        clearHoldTimer();
+      } else if (holdTimerRef.current !== null) {
+        // Prevent duplicate hold timers.
+        return;
+      }
+
+      if (!isMountedRef.current || document.hidden || isTransitioningRef.current) return;
+
+      // Never let a stale hover flag permanently freeze autoplay.
+      if (isHoveredRef.current && !isActuallyHovered()) {
+        isHoveredRef.current = false;
+      }
+      if (isHoveredRef.current) return;
+
       holdTimerRef.current = window.setTimeout(() => {
         holdTimerRef.current = null;
-        if (!isMountedRef.current || isHoveredRef.current || document.hidden) return;
-        advanceFn();
+        if (!isMountedRef.current || document.hidden || isTransitioningRef.current) return;
+        if (isHoveredRef.current && !isActuallyHovered()) {
+          isHoveredRef.current = false;
+        }
+        if (isHoveredRef.current) return;
+        slideToRef.current(trackIndexRef.current + 1);
       }, HERO_HOLD_DURATION_MS);
     },
-    [clearHoldTimer]
+    [clearHoldTimer, isActuallyHovered]
   );
 
-  // Store the slideTo ref so hold timers always call the latest handler without stale closures.
-  const slideToRef = useRef<(target: number) => void>(() => {});
+  const completeCloneSnap = useCallback(
+    (gen: number) => {
+      if (!isMountedRef.current || gen !== transitionGenRef.current) return;
+      clearSnapTimers();
+      setUseTransition(true);
+      isTransitioningRef.current = false;
+      scheduleHold(true);
+    },
+    [clearSnapTimers, scheduleHold]
+  );
 
   const finishTransition = useCallback(
     (gen: number, landedIndex: number) => {
       if (!isMountedRef.current || gen !== transitionGenRef.current) return;
       clearFallbackTimer();
-      isTransitioningRef.current = false;
 
-      const scheduleNextAuto = () => {
-        scheduleHold(() => {
-          slideToRef.current(trackIndexRef.current + 1);
-        });
-      };
-
-      // Silently snap from boundary clone to its matching real slide with transition off.
+      // Silently snap from boundary clone to its matching real slide with transition disabled.
       if (landedIndex === 0 || landedIndex === count + 1) {
         const realIndex = landedIndex === 0 ? count : 1;
-        clearRafs();
+        clearSnapTimers();
         setUseTransition(false);
         trackIndexRef.current = realIndex;
         setTrackIndex(realIndex);
 
+        // Complete snap via rAF when painting, or via timeout fallback if rAF is throttled
+        // (e.g. hero scrolled offscreen or tab transitioning).
         rafRef1.current = window.requestAnimationFrame(() => {
           rafRef1.current = null;
           rafRef2.current = window.requestAnimationFrame(() => {
             rafRef2.current = null;
-            if (!isMountedRef.current) return;
-            setUseTransition(true);
-            scheduleNextAuto();
+            completeCloneSnap(gen);
           });
         });
+        snapTimerRef.current = window.setTimeout(() => {
+          completeCloneSnap(gen);
+        }, 80);
         return;
       }
 
-      scheduleNextAuto();
+      isTransitioningRef.current = false;
+      scheduleHold(true);
     },
-    [clearFallbackTimer, clearRafs, count, scheduleHold]
+    [clearFallbackTimer, clearSnapTimers, completeCloneSnap, count, scheduleHold]
   );
 
   const slideTo = useCallback(
     (target: number) => {
       if (!isMountedRef.current) return;
-      clearHoldTimer();
-      clearFallbackTimer();
-      clearRafs();
+      clearAllTimers();
 
-      // If already on the requested target and not moving, just reset the hold timer.
+      // If already resting on the requested slide, just reset the hold timer cleanly.
       if (target === trackIndexRef.current && !isTransitioningRef.current) {
-        scheduleHold(() => {
-          slideToRef.current(trackIndexRef.current + 1);
-        });
+        scheduleHold(true);
         return;
       }
 
@@ -151,12 +202,12 @@ function HeroSlidingTrack({ slides }: HeroSliderAnimatedProps) {
       trackIndexRef.current = clampedTarget;
       setTrackIndex(clampedTarget);
 
-      // Fallback completes cleanly even if transitionend is skipped (e.g. reduced motion).
+      // Guaranteed completion fallback when transitionend is skipped (offscreen/reduced motion).
       fallbackTimerRef.current = window.setTimeout(() => {
         finishTransition(gen, clampedTarget);
-      }, HERO_SLIDE_DURATION_MS + 120);
+      }, HERO_SLIDE_DURATION_MS + 80);
     },
-    [clearFallbackTimer, clearHoldTimer, clearRafs, count, finishTransition, scheduleHold]
+    [clearAllTimers, count, finishTransition, scheduleHold]
   );
 
   slideToRef.current = slideTo;
@@ -182,35 +233,61 @@ function HeroSlidingTrack({ slides }: HeroSliderAnimatedProps) {
     slideTo(targetTrack);
   };
 
-  const handleMouseEnter = () => {
+  const handlePointerEnter = (e: PointerEvent<HTMLElement>) => {
+    // Only pause on true mouse hover; touch taps should never leave autoplay stuck.
+    if (e.pointerType !== 'mouse') return;
     isHoveredRef.current = true;
     clearHoldTimer();
   };
 
-  const handleMouseLeave = () => {
+  const handlePointerLeave = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse') return;
     isHoveredRef.current = false;
     if (!isTransitioningRef.current && !document.hidden) {
-      scheduleHold(() => {
-        slideToRef.current(trackIndexRef.current + 1);
-      });
+      scheduleHold(true);
     }
   };
 
   useEffect(() => {
+    // Reset lifecycle flags cleanly on every mount (including route return & StrictMode remount).
     isMountedRef.current = true;
-    scheduleHold(() => {
-      slideToRef.current(trackIndexRef.current + 1);
-    });
+    isTransitioningRef.current = false;
+    isHoveredRef.current = isActuallyHovered();
+    transitionGenRef.current += 1;
+
+    // Normalize boundary clone if somehow present on remount.
+    if (trackIndexRef.current === 0 || trackIndexRef.current === count + 1) {
+      const realIndex = trackIndexRef.current === 0 ? count : 1;
+      setUseTransition(false);
+      trackIndexRef.current = realIndex;
+      setTrackIndex(realIndex);
+      setUseTransition(true);
+    }
+
+    scheduleHold(true);
+
+    const resumeIfNeeded = () => {
+      if (!isMountedRef.current || document.hidden) return;
+      const hoveredNow = isActuallyHovered();
+      if (isHoveredRef.current !== hoveredNow) {
+        isHoveredRef.current = hoveredNow;
+      }
+      if (hoveredNow) {
+        clearHoldTimer();
+        return;
+      }
+      if (!isTransitioningRef.current) {
+        setUseTransition(true);
+        scheduleHold(false);
+      }
+    };
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        clearHoldTimer();
-        clearFallbackTimer();
-        clearRafs();
+        clearAllTimers();
         transitionGenRef.current += 1;
         isTransitioningRef.current = false;
 
-        // If hidden mid-slide on a clone frame, normalize cleanly to its real slide.
         if (trackIndexRef.current === 0 || trackIndexRef.current === count + 1) {
           const realIndex = trackIndexRef.current === 0 ? count : 1;
           setUseTransition(false);
@@ -218,33 +295,50 @@ function HeroSlidingTrack({ slides }: HeroSliderAnimatedProps) {
           setTrackIndex(realIndex);
         }
       } else {
+        isHoveredRef.current = isActuallyHovered();
         setUseTransition(true);
-        if (!isHoveredRef.current) {
-          scheduleHold(() => {
-            slideToRef.current(trackIndexRef.current + 1);
-          });
-        }
+        scheduleHold(true);
+      }
+    };
+
+    // Scrolling NEVER pauses autoplay — this only clears stale mouse-hover flags
+    // when a banner scrolls out from under a stationary pointer.
+    const handleScrollOrResize = () => {
+      if (!isHoveredRef.current) return;
+      if (!isActuallyHovered()) {
+        isHoveredRef.current = false;
+        resumeIfNeeded();
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', resumeIfNeeded);
+    window.addEventListener('pageshow', resumeIfNeeded);
+    window.addEventListener('scroll', handleScrollOrResize, { passive: true });
+    window.addEventListener('resize', handleScrollOrResize, { passive: true });
 
     return () => {
       isMountedRef.current = false;
-      clearHoldTimer();
-      clearFallbackTimer();
-      clearRafs();
+      transitionGenRef.current += 1;
+      isTransitioningRef.current = false;
+      isHoveredRef.current = false;
+      clearAllTimers();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', resumeIfNeeded);
+      window.removeEventListener('pageshow', resumeIfNeeded);
+      window.removeEventListener('scroll', handleScrollOrResize);
+      window.removeEventListener('resize', handleScrollOrResize);
     };
-  }, [clearFallbackTimer, clearHoldTimer, clearRafs, count, scheduleHold]);
+  }, [clearAllTimers, clearHoldTimer, count, isActuallyHovered, scheduleHold]);
 
   return (
     <section
+      ref={sectionRef}
       className="w-full overflow-hidden bg-white border-b border-[#F4C4CF]"
       aria-roledescription="carousel"
       aria-label="Cake Plus featured banners"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
     >
       <div className="max-w-[1680px] mx-auto relative aspect-[1000/420] min-h-[220px] sm:min-h-[340px] overflow-hidden">
         {/* === HERO SLIDER ANIMATION TRACK === */}
