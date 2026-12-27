@@ -1,10 +1,7 @@
-import { useState } from 'react';
 import {
   ArrowRight,
   Award,
   Cake,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   ExternalLink,
   PackageCheck,
@@ -19,6 +16,7 @@ import { formatCurrency } from '../lib/dateUtils';
 import type { AppView, Product } from '../types/bakery';
 import { SafeImage } from './SafeImage';
 import { CustomerCampaignsSection } from './CustomerCampaignsSection';
+import { HeroSliderAnimated } from './HeroSliderAnimated';
 
 interface StorefrontHomeProps {
   products: Product[];
@@ -33,7 +31,6 @@ export function StorefrontHome({
   onSelectProduct,
   onToast,
 }: StorefrontHomeProps) {
-  const [slideIdx, setSlideIdx] = useState(0);
   const slides = CAKEPLUS_BRAND.heroSlides;
 
   const signatureCakes = products
@@ -61,44 +58,8 @@ export function StorefrontHome({
 
   return (
     <div className="space-y-16 lg:space-y-24 pb-8">
-      {/* 1. Original Cake+ Hero Slider */}
-      <section className="w-full overflow-hidden bg-white border-b border-[#F4C4CF]">
-        <div className="max-w-[1680px] mx-auto relative aspect-[1000/420] min-h-[220px] sm:min-h-[340px]">
-          <SafeImage
-            src={slides[slideIdx].image}
-            alt={slides[slideIdx].alt}
-            className="w-full h-full object-cover"
-          />
-
-          <button
-            onClick={() => setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
-            aria-label="Previous slide"
-            className="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md cursor-pointer transition-colors"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <button
-            onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
-            aria-label="Next slide"
-            className="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#303030] hover:bg-[#E34F4D] hover:text-white items-center justify-center shadow-md cursor-pointer transition-colors"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2">
-            {slides.map((s, i) => (
-              <button
-                key={s.image}
-                onClick={() => setSlideIdx(i)}
-                aria-label={`Show slide ${i + 1}`}
-                className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                  i === slideIdx ? 'w-7 bg-[#E34F4D]' : 'w-2.5 bg-white/80 hover:bg-white'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-      </section>
+      {/* 1. Original Cake+ Hero Slider (isolated feature-flagged animation; backup in HeroSliderLegacyBackup.tsx) */}
+      <HeroSliderAnimated slides={slides} />
 
       {/* 2. Delicious Toppings */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
