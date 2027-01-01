@@ -71,12 +71,23 @@ export function BulkEnquiryModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!userProfile) {
-      onClose();
-      onRequireLogin();
+    setError(null);
+    const resolvedName = customerName.trim() || userProfile?.name || '';
+    const resolvedEmail = contactEmail.trim() || userProfile?.email || '';
+    const resolvedPhone = contactPhone.trim() || userProfile?.phone || '';
+
+    if (resolvedName.length < 2) {
+      setError('Please enter your full name.');
       return;
     }
-    setError(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedEmail)) {
+      setError('Please enter a valid contact email address.');
+      return;
+    }
+    if (resolvedPhone.length < 7) {
+      setError('Please enter a valid contact phone number.');
+      return;
+    }
     if (!designRequirements.trim()) {
       setError('Please describe your custom design or decoration requirements.');
       return;
@@ -86,13 +97,14 @@ export function BulkEnquiryModal({
       return;
     }
 
+    const actorId = userProfile?.uid ?? 'guest';
     setSubmitting(true);
     try {
       let referenceImageId = '';
       let referenceImageUrl = '';
       if (refPreview) {
         referenceImageId = await uploadCompressedImage(
-          userProfile.uid,
+          actorId,
           'bulk_enquiry',
           refPreview,
           refFileName || 'bulk-reference.jpg'
@@ -101,11 +113,11 @@ export function BulkEnquiryModal({
       }
 
       const res = await submitBulkEnquiry({
-        customerId: userProfile.uid,
-        customerName: customerName.trim() || userProfile.name,
+        customerId: actorId,
+        customerName: resolvedName,
         organisationName,
-        contactEmail: contactEmail.trim() || userProfile.email,
-        contactPhone: contactPhone.trim(),
+        contactEmail: resolvedEmail,
+        contactPhone: resolvedPhone,
         occasion,
         requiredWeight,
         quantity: Number(quantity) || 1,
@@ -170,17 +182,19 @@ export function BulkEnquiryModal({
         </div>
 
         {!userProfile && (
-          <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl p-3 text-xs text-[#4A4A4A] flex items-center justify-between gap-3">
-            <span>Please sign in to submit and track your bulk cake enquiry.</span>
+          <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl p-3 text-xs text-[#4A4A4A] flex flex-wrap items-center justify-between gap-3">
+            <span>
+              No account needed — share your contact details and our bakery team will reply with your quote.
+            </span>
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onRequireLogin();
               }}
-              className="px-3 py-1.5 bg-[#E34F4D] text-white font-semibold rounded-lg shrink-0 cursor-pointer"
+              className="px-3 py-1.5 bg-white border border-[#F4C4CF] text-[#E34F4D] font-semibold rounded-lg shrink-0 hover:border-[#E34F4D] cursor-pointer"
             >
-              Sign In
+              Sign In (Optional)
             </button>
           </div>
         )}
@@ -377,7 +391,7 @@ export function BulkEnquiryModal({
           </button>
           <button
             type="submit"
-            disabled={submitting || !userProfile}
+            disabled={submitting}
             className="px-5 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl hover:bg-[#c83e3c] disabled:opacity-50 cursor-pointer"
           >
             {submitting ? 'Submitting...' : 'Submit Bulk Enquiry'}

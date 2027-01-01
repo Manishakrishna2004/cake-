@@ -10,17 +10,18 @@ import {
   ImagePlus,
   Info,
   MapPin,
-  MessageCircle,
   Phone,
   ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { CAKEPLUS_BRAND, getWhatsAppUrl } from '../lib/cakeplusBrand';
+import { WhatsAppLogo } from './SocialIcons';
 import { DEFAULT_CUSTOM_CAKE_OPTIONS } from '../lib/seedData';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import { addDaysISO, formatCurrency } from '../lib/dateUtils';
 import { createOrder, uploadCompressedImage } from '../lib/firestoreService';
+import { submitCustomCakeEnquiry } from '../lib/broadcastService';
 import type {
   Address,
   CustomCakeOptionsConfig,
@@ -220,7 +221,10 @@ export function CustomCakeStudio({
     const def = addresses.find((a) => a.isDefault) ?? addresses[0];
     return def ? `${def.street}, ${def.city} ${def.postalCode ?? ''}`.trim() : '';
   });
+  const [guestName, setGuestName] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
   const [phone, setPhone] = useState(userProfile?.phone ?? '');
+  const [confirmedAsGuest, setConfirmedAsGuest] = useState(false);
 
   // Multi-image uploads (up to 4)
   const [uploadedImages, setUploadedImages] = useState<UploadedRefImage[]>([]);
@@ -364,9 +368,25 @@ export function CustomCakeStudio({
   const handleSubmit = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
-    if (!userProfile) {
-      onRequireLogin();
-      return;
+
+    const isGuest = !userProfile;
+    const resolvedName = (userProfile?.name || guestName).trim();
+    const resolvedEmail = (userProfile?.email || guestEmail).trim();
+    const resolvedPhone = (phone || userProfile?.phone || '').trim();
+
+    if (isGuest) {
+      if (resolvedName.length < 2) {
+        setError('Please enter your full name so our team can contact you with your quote.');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedEmail)) {
+        setError('Please enter a valid email address for your quote.');
+        return;
+      }
+      if (resolvedPhone.length < 7) {
+        setError('Please enter a valid mobile number for your quote.');
+        return;
+      }
     }
     if (method === 'upload' && uploadedImages.length === 0) {
       setError('Please upload at least one reference cake image.');
@@ -383,11 +403,12 @@ export function CustomCakeStudio({
 
     setSubmitting(true);
     try {
+      const actorId = userProfile?.uid ?? 'guest';
       const referenceImageIds: string[] = [];
       if (method === 'upload' && uploadedImages.length > 0) {
         for (const img of uploadedImages) {
           const id = await uploadCompressedImage(
-            userProfile.uid,
+            actorId,
             'custom_cake',
             img.dataUrl,
             img.fileName || 'cake-reference.jpg'
@@ -426,11 +447,36 @@ export function CustomCakeStudio({
         quoteStatus: 'pending_quote',
       };
 
+      const resolvedAddress =
+        fulfillmentType === 'delivery'
+          ? deliveryAddress.trim()
+          : `Cake Plus Pickup — ${CAKEPLUS_BRAND.address}`;
+
+      if (isGuest) {
+        const { enquiryNumber } = await submitCustomCakeEnquiry({
+          customerId: 'guest',
+          customerName: resolvedName,
+          contactEmail: resolvedEmail,
+          contactPhone: resolvedPhone,
+          isGuest: true,
+          customCake,
+          fulfillmentType,
+          deliveryAddress: resolvedAddress,
+          deliveryDate,
+          deliveryTime,
+        });
+        setConfirmedAsGuest(true);
+        setConfirmedOrder(enquiryNumber);
+        onOrderCreated(enquiryNumber);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       const { orderNumber } = await createOrder({
         customerId: userProfile.uid,
-        customerName: userProfile.name,
-        customerEmail: userProfile.email,
-        customerPhone: phone.trim() || userProfile.phone || '',
+        customerName: resolvedName,
+        customerEmail: resolvedEmail,
+        customerPhone: resolvedPhone,
         orderType: method === 'upload' ? 'custom_upload' : 'custom_guided',
         items: [
           {
@@ -447,10 +493,7 @@ export function CustomCakeStudio({
         ],
         customCake,
         fulfillmentType,
-        deliveryAddress:
-          fulfillmentType === 'delivery'
-            ? deliveryAddress.trim()
-            : `Cake Plus Pickup — ${CAKEPLUS_BRAND.address}`,
+        deliveryAddress: resolvedAddress,
         deliveryDate,
         deliveryTime,
         prepDeadline: deliveryDate,
@@ -461,6 +504,7 @@ export function CustomCakeStudio({
         paymentStatus: 'pending',
       });
 
+      setConfirmedAsGuest(false);
       setConfirmedOrder(orderNumber);
       onOrderCreated(orderNumber);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -495,21 +539,33 @@ export function CustomCakeStudio({
               ? ` and ${uploadedImages.length} reference image${uploadedImages.length > 1 ? 's' : ''}`
               : ''}{' '}
             have been sent to the Cake+ owner for review. No payment has been charged yet — once we
-            confirm availability and your final quoted price, you’ll be notified and our Tiruppur
-            kitchen will begin preparation.
+            confirm availability and your final quoted price,{' '}
+            {confirmedAsGuest
+              ? 'our team will reach out using your email or phone number.'
+              : 'you’ll be notified and our Tiruppur kitchen will begin preparation.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {onViewOrders && (
+            {confirmedAsGuest ? (
               <button
-                onClick={onViewOrders}
-                className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl cursor-pointer transition-colors"
+                onClick={onRequireLogin}
+                className="px-6 py-3 bg-white border border-[#F4C4CF] hover:border-[#E34F4D] text-[#E34F4D] text-sm font-semibold rounded-xl cursor-pointer transition-colors"
               >
-                Track in Your Orders
+                Create Account / Sign In
               </button>
+            ) : (
+              onViewOrders && (
+                <button
+                  onClick={onViewOrders}
+                  className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl cursor-pointer transition-colors"
+                >
+                  Track in Your Orders
+                </button>
+              )
             )}
             <button
               onClick={() => {
                 setConfirmedOrder(null);
+                setConfirmedAsGuest(false);
                 setUploadedImages([]);
                 setStep(1);
               }}
@@ -984,6 +1040,31 @@ export function CustomCakeStudio({
                       className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl font-mono"
                     />
                   </div>
+                  {!userProfile && (
+                    <div className="pt-2 space-y-2.5">
+                      <p className="text-xs text-[#6E6E6E]">
+                        No account required — share your contact details and our bakery team will reply with your quote.
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <input
+                          type="text"
+                          required
+                          value={guestName}
+                          onChange={(e) => setGuestName(e.target.value)}
+                          placeholder="Your Full Name *"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        />
+                        <input
+                          type="email"
+                          required
+                          value={guestEmail}
+                          onChange={(e) => setGuestEmail(e.target.value)}
+                          placeholder="Your Email Address *"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {fulfillmentType === 'delivery' && (
                       <input
@@ -997,9 +1078,10 @@ export function CustomCakeStudio({
                     )}
                     <input
                       type="tel"
+                      required={!userProfile}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Contact mobile number"
+                      placeholder={userProfile ? 'Contact mobile number' : 'Contact mobile number *'}
                       className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
                     />
                   </div>
@@ -1019,11 +1101,7 @@ export function CustomCakeStudio({
                   disabled={submitting || processingUpload}
                   className="w-full py-3.5 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-sm font-semibold rounded-xl cursor-pointer disabled:opacity-60 transition-colors"
                 >
-                  {submitting
-                    ? 'Submitting Request...'
-                    : userProfile
-                      ? 'Request Custom Cake Quote'
-                      : 'Sign In to Request Custom Cake Quote'}
+                  {submitting ? 'Submitting Request...' : 'Request Custom Cake Quote'}
                 </button>
               </form>
             ) : (
@@ -1469,6 +1547,40 @@ export function CustomCakeStudio({
                       </div>
                     </div>
 
+                    {!userProfile && (
+                      <div className="space-y-2.5 pt-2 border-t border-[#FFDBE2]">
+                        <p className="text-xs text-[#6E6E6E]">
+                          No account required — share your contact details and our bakery team will reply with your quote.
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-[#303030] mb-1.5">
+                              Your Full Name *
+                            </label>
+                            <input
+                              type="text"
+                              value={guestName}
+                              onChange={(e) => setGuestName(e.target.value)}
+                              placeholder="Enter your full name"
+                              className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-[#303030] mb-1.5">
+                              Email Address *
+                            </label>
+                            <input
+                              type="email"
+                              value={guestEmail}
+                              onChange={(e) => setGuestEmail(e.target.value)}
+                              placeholder="you@example.com"
+                              className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {fulfillmentType === 'delivery' && (
                         <div>
@@ -1486,7 +1598,7 @@ export function CustomCakeStudio({
                       )}
                       <div>
                         <label className="block text-xs font-semibold text-[#303030] mb-1.5">
-                          Contact Phone Number
+                          {userProfile ? 'Contact Phone Number' : 'Contact Phone Number *'}
                         </label>
                         <input
                           type="tel"
@@ -1581,7 +1693,9 @@ export function CustomCakeStudio({
                       <div>
                         <span className="text-[#6E6E6E] block">Contact</span>
                         <span className="font-semibold text-[#303030]">
-                          {phone || userProfile?.phone || 'On account'}
+                          {userProfile
+                            ? phone || userProfile.phone || 'On account'
+                            : [guestName, guestEmail, phone].filter(Boolean).join(' · ') || 'Missing contact details'}
                         </span>
                       </div>
                       {fulfillmentType === 'delivery' && deliveryAddress && (
@@ -1653,11 +1767,7 @@ export function CustomCakeStudio({
                       onClick={() => handleSubmit()}
                       className="px-6 py-3 bg-[#E34F4D] hover:bg-[#cc413f] text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer disabled:opacity-60 transition-colors"
                     >
-                      {submitting
-                        ? 'Submitting Request...'
-                        : userProfile
-                          ? 'Submit Custom Quote Request'
-                          : 'Sign In to Submit Request'}
+                      {submitting ? 'Submitting Request...' : 'Submit Custom Quote Request'}
                     </button>
                   )}
                 </div>
@@ -1949,7 +2059,7 @@ export function CustomCakeStudio({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E34F4D] hover:underline pt-1"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
+                <WhatsAppLogo variant="brand" className="w-4 h-4 shrink-0" />
                 Chat on WhatsApp
               </a>
             </div>

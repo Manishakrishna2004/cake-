@@ -49,12 +49,30 @@ export function getOrderUrgency(order: Order): DeadlineUrgency {
 }
 
 export function formatShortDate(dateISO: string): string {
-  const [y, m, d] = dateISO.split('-').map(Number);
+  const datePart = dateISO.split('T')[0];
+  const [y, m, d] = datePart.split('-').map(Number);
   if (!y || !m || !d) return dateISO;
   return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+  });
+}
+
+export function formatCampaignDateTime(value: string): string {
+  if (!value) return '';
+  if (!value.includes('T')) return formatShortDate(value);
+  const [datePart, timePart = ''] = value.split('T');
+  const [y, m, d] = datePart.split('-').map(Number);
+  const [hh = 0, mm = 0] = timePart.split(':').map(Number);
+  if (!y || !m || !d) return value;
+  const dt = new Date(y, m - 1, d, Number.isFinite(hh) ? hh : 0, Number.isFinite(mm) ? mm : 0);
+  return dt.toLocaleString('en-IN', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   });
 }
 

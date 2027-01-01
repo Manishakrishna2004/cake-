@@ -196,4 +196,81 @@ export const CUSTOMIZED_CAKE_GALLERY: GalleryPhoto[] = [
     width: 1728,
     height: 3874,
   },
+  {
+    id: 'cake-18',
+    title: 'Oreo Chocolate Drip Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-18.webp',
+    originalSrc:
+      '/assets/aistudio/877397662_122275014122123028_1009661570178979706_n_367af704.jpg',
+    alt: 'Cake+ glossy dark chocolate drip cake topped with Oreo cookies, wafer rolls, chocolate truffles, and dark chocolate squares',
+    width: 1440,
+    height: 1440,
+  },
+  {
+    id: 'cake-19',
+    title: 'Butterfly Two-Tier Choco Truffle Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-19.webp',
+    originalSrc:
+      '/assets/aistudio/469842435_122181293522123028_1494243130211912526_n_1bbe542c.jpg',
+    alt: 'Cake+ two-tier choco truffle birthday cake decorated with blush butterfly toppers, wafer rolls, and gold pearls',
+    width: 2048,
+    height: 2048,
+  },
+  {
+    id: 'cake-20',
+    title: 'Lotus Biscoff Caramel Drip Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-20.webp',
+    originalSrc:
+      '/assets/aistudio/524518644_17918137176109461_9142256865896512701_n_ef9af61a.jpg',
+    alt: 'Cake+ Lotus Biscoff caramel drip customized birthday cake with biscuit crumb border and pink heart toppers',
+    width: 1440,
+    height: 1440,
+  },
+  {
+    id: 'cake-21',
+    title: 'Rainbow Racing Cars Birthday Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-21.webp',
+    originalSrc:
+      '/assets/aistudio/523362817_17917908408109461_7513583693925935565_n_88142db4.jpg',
+    alt: 'Cake+ colorful rainbow-striped racing cars themed birthday cake with blue, red, and yellow car toppers and white drip',
+    width: 1440,
+    height: 1440,
+  },
+  {
+    id: 'cake-22',
+    title: 'Jungle Safari Three-Tier Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-22.webp',
+    originalSrc:
+      '/assets/aistudio/526941198_17918997714109461_1000593314146724014_n_db17a34a.jpg',
+    alt: 'Cake+ three-tier mint green jungle safari birthday cake with tiger, monkey, elephant, lion, palm tree, and yellow flowers',
+    width: 1440,
+    height: 1440,
+  },
+  {
+    id: 'cake-23',
+    title: 'Green Butterfly & Rainbow 1st Birthday Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-23.webp',
+    originalSrc:
+      '/assets/aistudio/524160283_17918009901109461_5251839928200611726_n_4ad98213.jpg',
+    alt: 'Cake+ two-tier green butterfly and rainbow customized first birthday cake with green and gold spheres and stars',
+    width: 1440,
+    height: 1440,
+  },
+  {
+    id: 'cake-24',
+    title: 'Fresh Fruit & Chocolate Drip Cake',
+    category: 'Customized Cakes',
+    thumbnailSrc: '/assets/gallery-thumbs/cake-24.webp',
+    originalSrc:
+      '/assets/aistudio/470462587_122183337188123028_1861111795615084352_n_8f6d3bcb.jpg',
+    alt: 'Cake+ white fresh cream birthday cake with dark chocolate drip, fresh strawberries, kiwi, pomegranate, and chocolate shards',
+    width: 1440,
+    height: 1800,
+  },
 ];

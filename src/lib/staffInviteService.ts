@@ -3,6 +3,7 @@ import {
   createUserWithEmailAndPassword,
   linkWithCredential,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -55,6 +56,8 @@ export interface SendInvitationApiResult {
   expiresAtMs: number;
   emailSent: boolean;
   emailWarning?: string;
+  isPrivatePreviewUrl?: boolean;
+  publicUrlWarning?: string;
 }
 
 export interface CreateStaffInvitationInput {
@@ -107,6 +110,8 @@ async function requestInvitationToken(payload: {
     expiresAtMs: data.expiresAtMs,
     emailSent: Boolean(data.emailSent),
     emailWarning: data.emailWarning,
+    isPrivatePreviewUrl: Boolean(data.isPrivatePreviewUrl),
+    publicUrlWarning: data.publicUrlWarning,
   };
 }
 
@@ -271,14 +276,32 @@ export async function resendStaffInvitation(
 export async function fetchStaffInvitationByRawToken(rawToken: string): Promise<{
   tokenHash: string;
   invitation: StaffInvitation | null;
-  reason?: 'invalid' | 'used' | 'revoked' | 'expired';
+  reason?: 'invalid' | 'used' | 'revoked' | 'expired' | 'network';
 }> {
   const clean = rawToken.trim();
   if (!clean || clean.length < 16 || clean.length > 200) {
     return { tokenHash: '', invitation: null, reason: 'invalid' };
   }
   const tokenHash = await sha256Hex(clean);
-  const snap = await getDoc(doc(db, 'staffInvitations', tokenHash));
+  let snap;
+  try {
+    snap = await getDoc(doc(db, 'staffInvitations', tokenHash));
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    if (
+      code === 'unavailable' ||
+      code === 'deadline-exceeded' ||
+      (err instanceof Error &&
+        (err.message.toLowerCase().includes('offline') ||
+          err.message.toLowerCase().includes('network')))
+    ) {
+      return { tokenHash, invitation: null, reason: 'network' };
+    }
+    throw err;
+  }
   if (!snap.exists()) {
     return { tokenHash, invitation: null, reason: 'invalid' };
   }
@@ -293,6 +316,9 @@ export async function fetchStaffInvitationByRawToken(rawToken: string): Promise<
   if (!expiresMs || expiresMs <= Date.now() || inv.status === 'Expired') {
     return { tokenHash, invitation: inv, reason: 'expired' };
   }
+  if (!inv.email || !inv.staffSlotId) {
+    return { tokenHash, invitation: inv, reason: 'invalid' };
+  }
   return { tokenHash, invitation: inv };
 }
 
@@ -306,6 +332,9 @@ export async function activateStaffInvitation(
 
   const checked = await fetchStaffInvitationByRawToken(rawToken);
   if (!checked.invitation || checked.reason) {
+    if (checked.reason === 'network') {
+      throw new Error('Could not reach Cake+ right now. Please check your internet connection and try again.');
+    }
     if (checked.reason === 'used') {
       throw new Error('This invitation link has already been used. Please sign in at the Kitchen Staff login page.');
     }
@@ -405,6 +434,14 @@ export async function activateStaffInvitation(
         'Email/Password sign-in is disabled in Firebase Console. Please ask the administrator to enable it.'
       );
     }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('Network error. Please check your internet connection and try again.');
+    }
+    if (code === 'permission-denied') {
+      throw new Error(
+        'This invitation could not be linked to your staff slot (it may have been updated or replaced). Please ask the Cake+ Owner to click "Resend Invitation" and open the newest link.'
+      );
+    }
     if (err instanceof Error) {
       throw err;
     }
@@ -432,6 +469,8 @@ export async function activateExistingStaffInvitation(
   passwordUpdated: boolean;
   verificationSent: boolean;
   alreadyKitchenStaff?: boolean;
+  needsPasswordSetup?: boolean;
+  passwordSetupEmailSent?: boolean;
 }> {
   const newPass = (input.newPassword || '').trim();
   if (newPass && newPass.length < 8) {
@@ -443,6 +482,9 @@ export async function activateExistingStaffInvitation(
 
   const checked = await fetchStaffInvitationByRawToken(input.rawToken);
   if (!checked.invitation || checked.reason) {
+    if (checked.reason === 'network') {
+      throw new Error('Could not reach Cake+ right now. Please check your internet connection and try again.');
+    }
     if (checked.reason === 'used') {
       throw new Error('This invitation link has already been used. Please sign in at Kitchen Staff Login.');
     }
@@ -491,11 +533,11 @@ export async function activateExistingStaffInvitation(
 
     // If the user wants a new private password, set/link it AFTER fresh authentication
     // and BEFORE consuming the single-use invitation token.
+    const hadPasswordProvider = cred.user.providerData.some(
+      (p) => p.providerId === 'password'
+    );
     if (newPass) {
-      const hasPasswordProvider = cred.user.providerData.some(
-        (p) => p.providerId === 'password'
-      );
-      if (hasPasswordProvider) {
+      if (hadPasswordProvider) {
         await updatePassword(cred.user, newPass);
       } else {
         const emailCred = EmailAuthProvider.credential(email, newPass);
@@ -503,6 +545,9 @@ export async function activateExistingStaffInvitation(
       }
       passwordUpdated = true;
     }
+
+    const needsPasswordSetup = !hadPasswordProvider && !passwordUpdated;
+    let passwordSetupEmailSent = false;
 
     // If already converted earlier (e.g., by Owner Dashboard), finish cleanly.
     if (existingRole === 'kitchen_staff' || existingRole === 'kitchen') {
@@ -515,6 +560,14 @@ export async function activateExistingStaffInvitation(
           verificationSent = false;
         }
       }
+      if (needsPasswordSetup) {
+        try {
+          await sendPasswordResetEmail(auth, email);
+          passwordSetupEmailSent = true;
+        } catch {
+          passwordSetupEmailSent = false;
+        }
+      }
       await signOut(auth).catch(() => {});
       return {
         email,
@@ -525,6 +578,8 @@ export async function activateExistingStaffInvitation(
         passwordUpdated,
         verificationSent,
         alreadyKitchenStaff: true,
+        needsPasswordSetup,
+        passwordSetupEmailSent,
       };
     }
 
@@ -604,6 +659,15 @@ export async function activateExistingStaffInvitation(
       }
     }
 
+    if (needsPasswordSetup) {
+      try {
+        await sendPasswordResetEmail(auth, email);
+        passwordSetupEmailSent = true;
+      } catch {
+        passwordSetupEmailSent = false;
+      }
+    }
+
     // Sign out cleanly so staff signs in via Kitchen Staff Login with a fresh kitchen_staff session.
     await signOut(auth).catch(() => {});
     return {
@@ -614,6 +678,8 @@ export async function activateExistingStaffInvitation(
       convertedFromCustomer,
       passwordUpdated,
       verificationSent,
+      needsPasswordSetup,
+      passwordSetupEmailSent,
     };
   } catch (err: unknown) {
     if (signedInUid) {
@@ -642,10 +708,24 @@ export async function activateExistingStaffInvitation(
       throw new Error('Google verification was canceled before completion.');
     }
     if (code === 'auth/popup-blocked') {
-      throw new Error('Your browser blocked the Google verification window. Please allow popups and try again.');
+      throw new Error('Your browser blocked the Google verification window. Please allow popups or open this link in Chrome/Safari and try again.');
+    }
+    if (code === 'auth/operation-not-supported-in-this-environment') {
+      throw new Error('Google sign-in is not supported inside this in-app browser. Please open the invitation link in Chrome or Safari and try again.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('This domain is not yet authorized for Google sign-in in Firebase Authentication. Enter your existing password or ask the Cake+ Owner to add this domain in Firebase Console.');
     }
     if (code === 'auth/too-many-requests') {
       throw new Error('Too many failed attempts. Please wait a moment and try again.');
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('Network error. Please check your internet connection and try again.');
+    }
+    if (code === 'permission-denied') {
+      throw new Error(
+        'This invitation could not be linked to your staff slot (it may have been replaced or already converted). Please ask the Cake+ Owner to resend your invitation.'
+      );
     }
     if (err instanceof Error) {
       throw err;

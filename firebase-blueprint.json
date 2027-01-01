@@ -246,7 +246,18 @@
         "recipientCount": { "type": "number" },
         "sentBy": { "type": "string", "maxLength": 128 },
         "status": { "type": "string", "enum": ["sent", "partial"] },
-        "sentAt": { "type": "string", "format": "date-time" }
+        "sentAt": { "type": "string", "format": "date-time" },
+        "emailStatus": {
+          "type": "string",
+          "enum": ["pending", "not_configured", "no_recipients", "sent", "partial", "failed"]
+        },
+        "emailProvider": { "type": "string", "maxLength": 40 },
+        "emailEligibleCount": { "type": "number" },
+        "emailSentCount": { "type": "number" },
+        "emailFailedCount": { "type": "number" },
+        "emailSkippedInvalidCount": { "type": "number" },
+        "emailMessage": { "type": "string", "maxLength": 400 },
+        "emailAttemptedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["productId", "productName", "productPrice", "recipientCount", "sentBy", "status", "sentAt"]
     },
@@ -332,6 +343,32 @@
       },
       "required": ["enquiryNumber", "customerId", "customerName", "contactEmail", "contactPhone", "occasion", "requiredWeight", "quantity", "flavour", "shape", "designRequirements", "requiredDate", "requiredTime", "fulfillmentType", "branch", "status", "createdAt", "updatedAt"]
     },
+    "CustomCakeEnquiry": {
+      "title": "CustomCakeEnquiry",
+      "description": "Custom cake quote enquiries submitted by guests (no account required) or customers, kept private from public reads until reviewed by the owner.",
+      "type": "object",
+      "properties": {
+        "enquiryNumber": { "type": "string", "maxLength": 32 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "isGuest": { "type": "boolean" },
+        "customCake": { "type": "object" },
+        "fulfillmentType": { "type": "string", "enum": ["pickup", "delivery"] },
+        "deliveryAddress": { "type": "string", "maxLength": 400 },
+        "deliveryDate": { "type": "string", "maxLength": 20 },
+        "deliveryTime": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["new", "reviewing", "quoted", "accepted", "rejected", "converted"] },
+        "quotedPrice": { "type": "number" },
+        "quotationNote": { "type": "string", "maxLength": 600 },
+        "convertedOrderId": { "type": "string", "maxLength": 128 },
+        "convertedOrderNumber": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enquiryNumber", "customerId", "customerName", "contactEmail", "contactPhone", "isGuest", "customCake", "fulfillmentType", "deliveryDate", "deliveryTime", "status", "createdAt", "updatedAt"]
+    },
     "StaffInvitation": {
       "title": "StaffInvitation",
       "description": "Single-use expiring kitchen staff invitation keyed by SHA-256 hash of the invite token (never stores raw tokens or passwords).",
@@ -395,6 +432,7 @@
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Deduplicated notifications." },
     "/productBroadcasts/{productId}": { "schema": { "$ref": "#/entities/ProductBroadcast" }, "description": "New-product, promotion, announcement, and offer broadcast log." },
     "/broadcastCampaigns/{campaignId}": { "schema": { "$ref": "#/entities/BroadcastCampaign" }, "description": "Festival promotions, brochures, and announcements." },
-    "/bulkEnquiries/{enquiryId}": { "schema": { "$ref": "#/entities/BulkEnquiry" }, "description": "Bulk and institutional cake enquiries." }
+    "/bulkEnquiries/{enquiryId}": { "schema": { "$ref": "#/entities/BulkEnquiry" }, "description": "Bulk and institutional cake enquiries." },
+    "/customCakeEnquiries/{enquiryId}": { "schema": { "$ref": "#/entities/CustomCakeEnquiry" }, "description": "Guest and customer custom cake quote enquiries." }
   }
 }

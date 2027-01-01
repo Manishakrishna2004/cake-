@@ -9,27 +9,36 @@ import {
   History,
   ImagePlus,
   Mail,
-  Megaphone,
   Pencil,
   Phone,
   Plus,
   Send,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
   convertBulkEnquiryToConfirmedOrder,
+  deleteBroadcastCampaign,
   fetchNotificationsForProductOrCampaign,
   getEffectiveCampaignStatus,
+  parseCampaignBoundMs,
   saveBroadcastCampaign,
   submitBulkEnquiry,
   updateBulkEnquiryByOwner,
   updateCampaignStatus,
+  updateCustomCakeEnquiryByOwner,
   uploadBroadcastMedia,
 } from '../lib/broadcastService';
 import type { CustomerRowData } from '../lib/customerCrm';
-import { addDaysISO, formatCurrency, formatShortDate, formatTimestamp } from '../lib/dateUtils';
+import {
+  addDaysISO,
+  formatCampaignDateTime,
+  formatCurrency,
+  formatShortDate,
+  formatTimestamp,
+} from '../lib/dateUtils';
 import { fetchImageById, uploadCompressedImage } from '../lib/firestoreService';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
@@ -43,6 +52,8 @@ import {
   type BroadcastCampaignStatus,
   type BulkEnquiry,
   type BulkEnquiryStatus,
+  type CustomCakeEnquiry,
+  type CustomCakeEnquiryStatus,
   type FestivalOccasion,
   type ProductBroadcast,
   type UserProfile,
@@ -52,7 +63,7 @@ import { SafeImage } from './SafeImage';
 export type BroadcastSection =
   | 'new_products'
   | 'promotions'
-  | 'announcements'
+  | 'custom_enquiries'
   | 'bulk_enquiries'
   | 'history';
 
@@ -62,6 +73,7 @@ interface OwnerBroadcastsPanelProps {
   broadcasts: ProductBroadcast[];
   campaigns: BroadcastCampaign[];
   bulkEnquiries: BulkEnquiry[];
+  customCakeEnquiries?: CustomCakeEnquiry[];
   initialSection?: BroadcastSection;
   initialAudience?: BroadcastAudience;
   onRefresh: () => Promise<void>;
@@ -88,7 +100,62 @@ const STATUS_BADGE: Record<string, string> = {
   accepted: 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]',
   rejected: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
   converted: 'bg-[#ECFDF5] text-[#065F46] border-[#6EE7B7]',
+  pending: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]',
+  not_configured: 'bg-[#F3F4F6] text-[#4B5563] border-[#D1D5DB]',
+  no_recipients: 'bg-[#F9FAFB] text-[#6B7280] border-[#E5E7EB]',
+  failed: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
 };
+
+function formatEmailStatusBadge(b: ProductBroadcast): {
+  label: string;
+  badgeClass: string;
+  detail?: string;
+} | null {
+  if (!b.emailStatus) return null;
+  const sent = b.emailSentCount ?? 0;
+  const failed = b.emailFailedCount ?? 0;
+  const skipped = b.emailSkippedInvalidCount ?? 0;
+  const invalidNote = skipped > 0 ? `${skipped} invalid skipped` : undefined;
+  switch (b.emailStatus) {
+    case 'sent':
+      return {
+        label: `Sent (${sent})`,
+        badgeClass: STATUS_BADGE.sent,
+        detail: invalidNote,
+      };
+    case 'partial':
+      return {
+        label: `Partial (${sent}/${sent + failed})`,
+        badgeClass: STATUS_BADGE.partial,
+        detail: `${failed} failed${invalidNote ? `, ${invalidNote}` : ''}`,
+      };
+    case 'failed':
+      return {
+        label: failed > 0 ? `Failed (${failed})` : 'Failed',
+        badgeClass: STATUS_BADGE.failed,
+        detail: b.emailMessage || invalidNote,
+      };
+    case 'not_configured':
+      return {
+        label: 'Not Configured',
+        badgeClass: STATUS_BADGE.not_configured,
+        detail: b.emailMessage || 'Set RESEND_API_KEY and EMAIL_FROM',
+      };
+    case 'no_recipients':
+      return {
+        label: 'No Recipients',
+        badgeClass: STATUS_BADGE.no_recipients,
+        detail: invalidNote || b.emailMessage,
+      };
+    case 'pending':
+      return {
+        label: 'Pending',
+        badgeClass: STATUS_BADGE.pending,
+      };
+    default:
+      return null;
+  }
+}
 
 const AUDIENCE_LABELS: Record<BroadcastAudience, string> = {
   all_customers: 'All Subscribed Customers',
@@ -104,6 +171,7 @@ export function OwnerBroadcastsPanel({
   broadcasts,
   campaigns,
   bulkEnquiries,
+  customCakeEnquiries = [],
   initialSection = 'new_products',
   initialAudience = 'all_customers',
   onRefresh,
@@ -137,7 +205,7 @@ export function OwnerBroadcastsPanel({
   const [inspectedNotifs, setInspectedNotifs] = useState<BakeryNotification[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
 
-  // Campaign (Festival Promotion / Announcement) Editor modal
+  // Festival Promotion Editor modal
   const [showCampaignForm, setShowCampaignForm] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<BroadcastCampaign | null>(null);
   const [cKind, setCKind] = useState<BroadcastCampaignKind>('promotion');
@@ -148,6 +216,8 @@ export function OwnerBroadcastsPanel({
   const [cValidFrom, setCValidFrom] = useState('');
   const [cValidUntil, setCValidUntil] = useState('');
   const [cScheduledFor, setCScheduledFor] = useState('');
+  const [confirmDeletePromoId, setConfirmDeletePromoId] = useState<string | null>(null);
+  const [deletingPromoId, setDeletingPromoId] = useState<string | null>(null);
   const [cAudience, setCAudience] = useState<BroadcastAudience>('all_customers');
   const [cStatus, setCStatus] = useState<BroadcastCampaignStatus>('draft');
   const [cShowOnStorefront, setCShowOnStorefront] = useState(true);
@@ -175,6 +245,12 @@ export function OwnerBroadcastsPanel({
   const [qBranch, setQBranch] = useState<BakeryBranch | ''>('Pooluvapatti');
   const [qSaving, setQSaving] = useState(false);
   const [qConverting, setQConverting] = useState(false);
+  const [selectedCustomEnquiry, setSelectedCustomEnquiry] = useState<CustomCakeEnquiry | null>(null);
+  const [ceStatus, setCeStatus] = useState<CustomCakeEnquiryStatus>('reviewing');
+  const [cePrice, setCePrice] = useState('');
+  const [ceNote, setCeNote] = useState('');
+  const [ceSaving, setCeSaving] = useState(false);
+  const [customEnquiryFilter, setCustomEnquiryFilter] = useState<'all' | CustomCakeEnquiryStatus>('all');
   const [showNewEnquiryForm, setShowNewEnquiryForm] = useState(false);
   const [eName, setEName] = useState('');
   const [eOrg, setEOrg] = useState('');
@@ -224,10 +300,6 @@ export function OwnerBroadcastsPanel({
     () => campaigns.filter((c) => c.kind === 'promotion'),
     [campaigns]
   );
-  const announcements = useMemo(
-    () => campaigns.filter((c) => c.kind === 'announcement'),
-    [campaigns]
-  );
 
   const filteredPromotions = useMemo(() => {
     if (promoFilter === 'all') return promotions;
@@ -238,6 +310,48 @@ export function OwnerBroadcastsPanel({
     if (enquiryFilter === 'all') return bulkEnquiries;
     return bulkEnquiries.filter((e) => e.status === enquiryFilter);
   }, [bulkEnquiries, enquiryFilter]);
+
+  const filteredCustomEnquiries = useMemo(() => {
+    if (customEnquiryFilter === 'all') return customCakeEnquiries;
+    return customCakeEnquiries.filter((e) => e.status === customEnquiryFilter);
+  }, [customCakeEnquiries, customEnquiryFilter]);
+
+  const openCustomEnquiryModal = (enq: CustomCakeEnquiry) => {
+    setSelectedCustomEnquiry(enq);
+    setCeStatus(enq.status);
+    setCePrice(enq.quotedPrice ? String(enq.quotedPrice) : '');
+    setCeNote(enq.quotationNote ?? '');
+  };
+
+  const handleUpdateCustomEnquiry = async (overrideStatus?: CustomCakeEnquiryStatus) => {
+    if (!selectedCustomEnquiry) return;
+    setCeSaving(true);
+    try {
+      const nextStatus = overrideStatus ?? ceStatus;
+      await updateCustomCakeEnquiryByOwner(selectedCustomEnquiry, {
+        status: nextStatus,
+        ...(cePrice.trim() !== '' ? { quotedPrice: Number(cePrice) || 0 } : {}),
+        quotationNote: ceNote,
+      });
+      await onRefresh();
+      setSelectedCustomEnquiry((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: nextStatus,
+              ...(cePrice.trim() !== '' ? { quotedPrice: Number(cePrice) || 0 } : {}),
+              quotationNote: ceNote.trim(),
+            }
+          : null
+      );
+      setCeStatus(nextStatus);
+      onToast(`Updated custom enquiry ${selectedCustomEnquiry.enquiryNumber}.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to update custom enquiry.');
+    } finally {
+      setCeSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!previewCampaign) {
@@ -274,18 +388,36 @@ export function OwnerBroadcastsPanel({
   };
 
   const openCampaignModal = (
-    kind: BroadcastCampaignKind,
+    _kind: 'promotion',
     existing?: BroadcastCampaign
   ) => {
     setEditingCampaign(existing ?? null);
-    setCKind(existing?.kind ?? kind);
+    setCKind('promotion');
     setCTitle(existing?.title ?? '');
     setCDesc(existing?.description ?? '');
-    setCFestival(existing?.festival ?? (kind === 'promotion' ? 'Christmas' : ''));
+    setCFestival(existing?.festival ?? 'Christmas');
     setCOfferDetails(existing?.offerDetails ?? '');
-    setCValidFrom(existing?.validFrom ?? '');
-    setCValidUntil(existing?.validUntil ?? '');
-    setCScheduledFor(existing?.scheduledFor ?? '');
+    setCValidFrom(
+      existing?.validFrom
+        ? existing.validFrom.includes('T')
+          ? existing.validFrom.slice(0, 16)
+          : `${existing.validFrom}T00:00`
+        : ''
+    );
+    setCValidUntil(
+      existing?.validUntil
+        ? existing.validUntil.includes('T')
+          ? existing.validUntil.slice(0, 16)
+          : `${existing.validUntil}T23:59`
+        : ''
+    );
+    setCScheduledFor(
+      existing?.scheduledFor
+        ? existing.scheduledFor.includes('T')
+          ? existing.scheduledFor.slice(0, 16)
+          : `${existing.scheduledFor}T00:00`
+        : ''
+    );
     setCAudience(existing?.audience ?? 'all_customers');
     setCStatus(existing?.status ?? 'draft');
     setCShowOnStorefront(existing?.showOnStorefront ?? true);
@@ -328,8 +460,10 @@ export function OwnerBroadcastsPanel({
       setCError('Please enter both a title and description.');
       return;
     }
-    if (cValidFrom && cValidUntil && cValidUntil < cValidFrom) {
-      setCError('Valid Until date cannot be earlier than Valid From date.');
+    const startMs = parseCampaignBoundMs(cValidFrom, 'start');
+    const endMs = parseCampaignBoundMs(cValidUntil, 'end');
+    if (startMs !== null && endMs !== null && endMs < startMs) {
+      setCError('Valid Until date/time cannot be earlier than Valid From date/time.');
       return;
     }
     setCError(null);
@@ -364,7 +498,7 @@ export function OwnerBroadcastsPanel({
           `Published! Created ${res.notificationsCreated} notification(s) (${res.skippedDuplicates} duplicates skipped).`
         );
       } else {
-        onToast(`Saved ${cKind === 'promotion' ? 'promotion' : 'announcement'} as ${targetStatus}.`);
+        onToast(`Saved promotion as ${targetStatus}.`);
       }
     } catch (err) {
       setCError(err instanceof Error ? err.message : 'Unable to save campaign.');
@@ -377,9 +511,24 @@ export function OwnerBroadcastsPanel({
     try {
       await updateCampaignStatus(c.id, 'archived');
       await onRefresh();
-      onToast(`Archived "${c.title}".`);
+      onToast(`Cancelled "${c.title}". It is no longer shown to customers.`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to archive.');
+      onToast(err instanceof Error ? err.message : 'Unable to cancel promotion.');
+    }
+  };
+
+  const handleDeleteCampaign = async (c: BroadcastCampaign) => {
+    setDeletingPromoId(c.id);
+    try {
+      await deleteBroadcastCampaign(c.id);
+      setConfirmDeletePromoId(null);
+      if (previewCampaign?.id === c.id) setPreviewCampaign(null);
+      await onRefresh();
+      onToast(`Deleted "${c.title}".`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to delete promotion.');
+    } finally {
+      setDeletingPromoId(null);
     }
   };
 
@@ -545,7 +694,11 @@ export function OwnerBroadcastsPanel({
   const sectionTabs: { id: BroadcastSection; label: string; icon: typeof BellRing }[] = [
     { id: 'new_products', label: `New Product Alerts (${productBroadcasts.length})`, icon: BellRing },
     { id: 'promotions', label: `Festival Promotions (${promotions.length})`, icon: Sparkles },
-    { id: 'announcements', label: `Announcements (${announcements.length})`, icon: Megaphone },
+    {
+      id: 'custom_enquiries',
+      label: `Custom Enquiries (${customCakeEnquiries.length})`,
+      icon: Sparkles,
+    },
     {
       id: 'bulk_enquiries',
       label: `Bulk Enquiries (${bulkEnquiries.length})`,
@@ -568,6 +721,7 @@ export function OwnerBroadcastsPanel({
       created: c.notificationsCreated ?? 0,
       skipped: c.skippedDuplicates ?? 0,
       deliveryStatus: c.notificationsCreated > 0 ? 'Sent' : c.status === 'published' ? 'Published' : '—',
+      emailBadge: null as ReturnType<typeof formatEmailStatusBadge>,
       status: getEffectiveCampaignStatus(c),
     }));
 
@@ -594,11 +748,12 @@ export function OwnerBroadcastsPanel({
               ? 'announcement'
               : 'new_product') as BakeryNotification['type'],
         date: b.sentAt ?? null,
-        audience: b.audience ? AUDIENCE_LABELS[b.audience] || b.audience : 'Subscribed Users',
+        audience: b.audience ? AUDIENCE_LABELS[b.audience] || b.audience : 'Opted-in Customers',
         eligible: b.eligibleCount ?? b.recipientCount,
         created: b.recipientCount,
         skipped: b.skippedDuplicates ?? 0,
         deliveryStatus: b.status === 'sent' ? 'Sent' : 'Partial',
+        emailBadge: formatEmailStatusBadge(b),
         status: 'published',
       }));
 
@@ -656,14 +811,17 @@ export function OwnerBroadcastsPanel({
                       <th className="px-4 py-3 font-semibold">Product</th>
                       <th className="px-4 py-3 font-semibold">Published Date</th>
                       <th className="px-4 py-3 font-semibold">Eligible</th>
-                      <th className="px-4 py-3 font-semibold">Created</th>
+                      <th className="px-4 py-3 font-semibold">In-App</th>
                       <th className="px-4 py-3 font-semibold">Skipped Dupes</th>
+                      <th className="px-4 py-3 font-semibold">Email Delivery</th>
                       <th className="px-4 py-3 font-semibold">Status</th>
                       <th className="px-4 py-3 font-semibold text-right">Records</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#FFDBE2]">
-                    {productBroadcasts.map((b) => (
+                    {productBroadcasts.map((b) => {
+                      const emailBadge = formatEmailStatusBadge(b);
+                      return (
                       <tr key={b.id} className="hover:bg-[#FFF7F8]">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
@@ -695,6 +853,24 @@ export function OwnerBroadcastsPanel({
                           {b.skippedDuplicates ?? 0}
                         </td>
                         <td className="px-4 py-3">
+                          {emailBadge ? (
+                            <div className="space-y-0.5">
+                              <span
+                                className={`inline-block px-2 py-0.5 text-[10px] font-semibold uppercase rounded-full border whitespace-nowrap ${emailBadge.badgeClass}`}
+                              >
+                                {emailBadge.label}
+                              </span>
+                              {emailBadge.detail && (
+                                <p className="text-[10px] text-[#6E6E6E] max-w-[180px] truncate" title={emailBadge.detail}>
+                                  {emailBadge.detail}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-[#9CA3AF]">In-app only</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
                           <span
                             className={`px-2 py-0.5 text-[10px] font-semibold uppercase rounded-full border ${
                               STATUS_BADGE[b.status] ?? STATUS_BADGE.sent
@@ -715,7 +891,8 @@ export function OwnerBroadcastsPanel({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -884,8 +1061,8 @@ export function OwnerBroadcastsPanel({
                       )}
                       <p className="text-xs text-[#4A4A4A] line-clamp-2 flex-1">{p.description}</p>
                       <p className="text-[11px] text-[#6E6E6E] font-mono">
-                        {p.validFrom ? formatShortDate(p.validFrom) : '—'} to{' '}
-                        {p.validUntil ? formatShortDate(p.validUntil) : '—'} ·{' '}
+                        {p.validFrom ? formatCampaignDateTime(p.validFrom) : 'Now'} to{' '}
+                        {p.validUntil ? formatCampaignDateTime(p.validUntil) : 'Ongoing'} ·{' '}
                         {AUDIENCE_LABELS[p.audience]}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#FFDBE2]">
@@ -909,10 +1086,39 @@ export function OwnerBroadcastsPanel({
                           <button
                             type="button"
                             onClick={() => void handleQuickArchiveCampaign(p)}
-                            className="px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-[#E5E7EB] text-[#6B7280] rounded-lg inline-flex items-center gap-1 cursor-pointer ml-auto"
+                            className="px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-[#E5E7EB] text-[#6B7280] rounded-lg inline-flex items-center gap-1 cursor-pointer ml-auto hover:border-[#F59E0B] hover:text-[#92400E]"
                           >
                             <Archive className="w-3 h-3" />
-                            Archive
+                            Cancel
+                          </button>
+                        )}
+                        {confirmDeletePromoId === p.id ? (
+                          <div className="flex items-center gap-1 w-full pt-1.5">
+                            <span className="text-[10px] font-semibold text-[#B91C1C]">Delete permanently?</span>
+                            <button
+                              type="button"
+                              disabled={deletingPromoId === p.id}
+                              onClick={() => void handleDeleteCampaign(p)}
+                              className="px-2 py-1 text-[10px] font-semibold bg-[#B91C1C] text-white rounded-md cursor-pointer ml-auto disabled:opacity-60"
+                            >
+                              {deletingPromoId === p.id ? 'Deleting...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePromoId(null)}
+                              className="px-2 py-1 text-[10px] font-semibold bg-white border border-[#E5E7EB] text-[#4A4A4A] rounded-md cursor-pointer"
+                            >
+                              Keep
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePromoId(p.id)}
+                            className="px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-[#FECACA] text-[#B91C1C] rounded-lg inline-flex items-center gap-1 cursor-pointer hover:bg-[#FEF2F2]"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
                           </button>
                         )}
                       </div>
@@ -925,85 +1131,93 @@ export function OwnerBroadcastsPanel({
         </div>
       )}
 
-      {/* 3. ANNOUNCEMENTS */}
-      {section === 'announcements' && (
+      {/* 3. GUEST & PUBLIC CUSTOM CAKE ENQUIRIES */}
+      {section === 'custom_enquiries' && (
         <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-2xl text-[#303030]">Bakery Announcements</h2>
-              <p className="text-xs text-[#6E6E6E]">
-                Share branch openings, special hours, seasonal launches, or availability updates.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => openCampaignModal('announcement')}
-              className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl hover:bg-[#c83e3c] inline-flex items-center gap-1.5 cursor-pointer self-start"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              New Announcement
-            </button>
+          <div>
+            <h2 className="font-display text-2xl text-[#303030]">
+              Guest Custom Cake Enquiries
+            </h2>
+            <p className="text-xs text-[#6E6E6E]">
+              Custom cake quote requests submitted by website visitors without creating an account.
+              Reply via email or phone to confirm pricing.
+            </p>
           </div>
 
-          {announcements.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['all', 'new', 'reviewing', 'quoted', 'accepted', 'converted', 'rejected'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setCustomEnquiryFilter(st)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg capitalize cursor-pointer ${
+                  customEnquiryFilter === st
+                    ? 'bg-[#E34F4D] text-white'
+                    : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+
+          {filteredCustomEnquiries.length === 0 ? (
             <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center">
-              <Megaphone className="w-7 h-7 text-[#FD85B2] mx-auto mb-2" />
-              <p className="text-sm font-semibold text-[#303030]">No announcements yet</p>
+              <Sparkles className="w-7 h-7 text-[#FD85B2] mx-auto mb-2" />
+              <p className="text-sm font-semibold text-[#303030]">No custom cake enquiries yet</p>
               <p className="text-xs text-[#6E6E6E] mt-1">
-                Create an announcement to notify subscribed customers and display on the storefront.
+                Enquiries submitted by guests on the Custom Cake Studio page will appear here.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {announcements.map((a) => {
-                const effStatus = getEffectiveCampaignStatus(a);
-                return (
-                  <div
-                    key={a.id}
-                    className="bg-white border border-[#F4C4CF] rounded-2xl p-5 flex gap-4"
-                  >
-                    {a.mediaType === 'image' && a.mediaUrl && (
-                      <div className="w-24 h-24 rounded-xl overflow-hidden bg-[#FFF7F8] shrink-0">
-                        <SafeImage src={a.mediaUrl} alt={a.title} className="w-full h-full object-cover" />
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-semibold text-[#303030] truncate">{a.title}</h3>
+            <div className="bg-white border border-[#F4C4CF] rounded-2xl overflow-x-auto">
+              <table className="w-full text-sm text-left min-w-[760px]">
+                <thead className="border-b border-[#F4C4CF] text-xs text-[#4A4A4A] bg-[#FFF7F8]">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Enquiry #</th>
+                    <th className="px-4 py-3 font-semibold">Customer</th>
+                    <th className="px-4 py-3 font-semibold">Cake Spec</th>
+                    <th className="px-4 py-3 font-semibold">Required Date</th>
+                    <th className="px-4 py-3 font-semibold">Quote</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#FFDBE2]">
+                  {filteredCustomEnquiries.map((enq) => (
+                    <tr
+                      key={enq.id}
+                      onClick={() => openCustomEnquiryModal(enq)}
+                      className="hover:bg-[#FFF7F8] cursor-pointer"
+                    >
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#E34F4D]">
+                        {enq.enquiryNumber}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#303030]">{enq.customerName}</p>
+                        <p className="text-[11px] text-[#6E6E6E]">{enq.contactPhone}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[#4A4A4A]">
+                        {enq.customCake.flavour || 'Custom'} · {enq.customCake.weight || enq.customCake.size || '—'} ({enq.customCake.occasion || 'Celebration'})
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono">
+                        {formatShortDate(enq.deliveryDate)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs font-semibold">
+                        {enq.quotedPrice ? formatCurrency(enq.quotedPrice) : 'Pending'}
+                      </td>
+                      <td className="px-4 py-3">
                         <span
-                          className={`px-2 py-0.5 text-[10px] font-semibold uppercase rounded-full border shrink-0 ${
-                            STATUS_BADGE[effStatus] ?? STATUS_BADGE.draft
+                          className={`px-2 py-0.5 text-[10px] font-semibold uppercase rounded-full border ${
+                            STATUS_BADGE[enq.status] ?? STATUS_BADGE.new
                           }`}
                         >
-                          {effStatus}
+                          {enq.status}
                         </span>
-                      </div>
-                      <p className="text-xs text-[#4A4A4A] line-clamp-2">{a.description}</p>
-                      <p className="text-[11px] text-[#6E6E6E] font-mono">
-                        {AUDIENCE_LABELS[a.audience]} · {a.notificationsCreated} sent
-                      </p>
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => openCampaignModal('announcement', a)}
-                          className="px-2.5 py-1 text-[11px] font-semibold border border-[#F4C4CF] rounded-lg cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        {a.status !== 'archived' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleQuickArchiveCampaign(a)}
-                            className="px-2.5 py-1 text-[11px] font-semibold border border-[#E5E7EB] text-[#6B7280] rounded-lg cursor-pointer"
-                          >
-                            Archive
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -1120,7 +1334,7 @@ export function OwnerBroadcastsPanel({
           <div className="p-5 border-b border-[#FFDBE2]">
             <h2 className="font-display text-xl text-[#303030]">Complete Broadcast History</h2>
             <p className="text-xs text-[#6E6E6E]">
-              Every product alert, festival promotion, announcement, and segment offer with recipient
+              Every product alert, festival promotion, and segment offer with recipient
               counts and delivery status.
             </p>
           </div>
@@ -1137,6 +1351,7 @@ export function OwnerBroadcastsPanel({
                   <th className="px-4 py-3 font-semibold">Eligible</th>
                   <th className="px-4 py-3 font-semibold">Created</th>
                   <th className="px-4 py-3 font-semibold">Delivery</th>
+                  <th className="px-4 py-3 font-semibold">Email</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold text-right">Logs</th>
                 </tr>
@@ -1157,6 +1372,18 @@ export function OwnerBroadcastsPanel({
                       {row.created}
                     </td>
                     <td className="px-4 py-3 text-xs">{row.deliveryStatus}</td>
+                    <td className="px-4 py-3">
+                      {row.emailBadge ? (
+                        <span
+                          title={row.emailBadge.detail}
+                          className={`inline-block px-2 py-0.5 text-[10px] font-semibold uppercase rounded-full border whitespace-nowrap ${row.emailBadge.badgeClass}`}
+                        >
+                          {row.emailBadge.label}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-[#9CA3AF]">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         className={`px-2 py-0.5 text-[10px] font-semibold uppercase rounded-full border ${
@@ -1201,9 +1428,7 @@ export function OwnerBroadcastsPanel({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-display text-2xl text-[#303030]">
-                  {editingCampaign
-                    ? `Edit ${cKind === 'promotion' ? 'Promotion' : 'Announcement'}`
-                    : `New ${cKind === 'promotion' ? 'Festival Promotion' : 'Announcement'}`}
+                  {editingCampaign ? 'Edit Promotion' : 'New Festival Promotion'}
                 </h3>
                 <p className="text-xs text-[#6E6E6E]">
                   All offers and details must be entered and approved by you. No automatic discounts are generated.
@@ -1262,10 +1487,10 @@ export function OwnerBroadcastsPanel({
                   />
                   <div>
                     <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                      Valid From
+                      Valid From (Date &amp; Time)
                     </label>
                     <input
-                      type="date"
+                      type="datetime-local"
                       value={cValidFrom}
                       onChange={(e) => setCValidFrom(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm border border-[#F4C4CF] rounded-xl"
@@ -1273,10 +1498,10 @@ export function OwnerBroadcastsPanel({
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                      Valid Until
+                      Expiry Date &amp; Time
                     </label>
                     <input
-                      type="date"
+                      type="datetime-local"
                       value={cValidUntil}
                       onChange={(e) => setCValidUntil(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm border border-[#F4C4CF] rounded-xl"
@@ -1305,10 +1530,10 @@ export function OwnerBroadcastsPanel({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
-                  Schedule Date (for Scheduled status)
+                  Scheduled Start (Date &amp; Time)
                 </label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   value={cScheduledFor}
                   onChange={(e) => setCScheduledFor(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm border border-[#F4C4CF] rounded-xl"
@@ -1322,7 +1547,7 @@ export function OwnerBroadcastsPanel({
               maxLength={1200}
               value={cDesc}
               onChange={(e) => setCDesc(e.target.value)}
-              placeholder="Description / Announcement message *"
+              placeholder="Description / Promotion message *"
               className="w-full px-3.5 py-2 text-sm border border-[#F4C4CF] rounded-xl"
             />
 
@@ -1786,6 +2011,221 @@ export function OwnerBroadcastsPanel({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Guest Custom Cake Enquiry Detail Modal */}
+      {selectedCustomEnquiry && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setSelectedCustomEnquiry(null)}
+        >
+          <div
+            className="bg-white border border-[#F4C4CF] rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 sm:p-8 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-xs font-semibold text-[#E34F4D]">
+                  {selectedCustomEnquiry.enquiryNumber}
+                  {selectedCustomEnquiry.isGuest ? ' · Guest Enquiry' : ''}
+                </p>
+                <h3 className="font-display text-2xl text-[#303030]">
+                  {selectedCustomEnquiry.customerName}
+                </h3>
+                <p className="text-xs text-[#6E6E6E]">
+                  {selectedCustomEnquiry.customCake.occasion || 'Custom Cake'} ·{' '}
+                  {selectedCustomEnquiry.customCake.method === 'upload'
+                    ? 'Reference Photo Upload'
+                    : 'Guided Builder'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCustomEnquiry(null)}
+                className="cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={`tel:${selectedCustomEnquiry.contactPhone}`}
+                className="px-3 py-1.5 text-xs font-semibold bg-[#FFF7F8] border border-[#F4C4CF] rounded-lg inline-flex items-center gap-1.5"
+              >
+                <Phone className="w-3.5 h-3.5 text-[#E34F4D]" />
+                {selectedCustomEnquiry.contactPhone}
+              </a>
+              <a
+                href={`mailto:${selectedCustomEnquiry.contactEmail}`}
+                className="px-3 py-1.5 text-xs font-semibold bg-[#FFF7F8] border border-[#F4C4CF] rounded-lg inline-flex items-center gap-1.5"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#E34F4D]" />
+                {selectedCustomEnquiry.contactEmail}
+              </a>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl p-3">
+                <p className="text-[#6E6E6E]">Flavour</p>
+                <p className="font-semibold text-[#303030]">
+                  {selectedCustomEnquiry.customCake.flavour || '—'}
+                </p>
+              </div>
+              <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl p-3">
+                <p className="text-[#6E6E6E]">Weight</p>
+                <p className="font-semibold text-[#303030]">
+                  {selectedCustomEnquiry.customCake.weight ||
+                    selectedCustomEnquiry.customCake.size ||
+                    '—'}
+                </p>
+              </div>
+              <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl p-3">
+                <p className="text-[#6E6E6E]">Shape</p>
+                <p className="font-semibold text-[#303030]">
+                  {selectedCustomEnquiry.customCake.shape || '—'}
+                </p>
+              </div>
+              <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl p-3">
+                <p className="text-[#6E6E6E]">Type</p>
+                <p className="font-semibold text-[#303030]">
+                  {selectedCustomEnquiry.customCake.cakeType || '—'}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-xs text-[#4A4A4A] space-y-1.5 bg-[#FFF7F8] border border-[#FFDBE2] rounded-2xl p-4">
+              <p>
+                <strong className="text-[#303030]">Required:</strong>{' '}
+                {formatShortDate(selectedCustomEnquiry.deliveryDate)} at{' '}
+                {selectedCustomEnquiry.deliveryTime} ({selectedCustomEnquiry.fulfillmentType})
+              </p>
+              {selectedCustomEnquiry.deliveryAddress && (
+                <p>
+                  <strong className="text-[#303030]">Address:</strong>{' '}
+                  {selectedCustomEnquiry.deliveryAddress}
+                </p>
+              )}
+              {selectedCustomEnquiry.customCake.designStyle && (
+                <p>
+                  <strong className="text-[#303030]">Design Style:</strong>{' '}
+                  {selectedCustomEnquiry.customCake.designStyle}
+                </p>
+              )}
+              {selectedCustomEnquiry.customCake.colorCombination && (
+                <p>
+                  <strong className="text-[#303030]">Colours:</strong>{' '}
+                  {selectedCustomEnquiry.customCake.colorCombination}
+                </p>
+              )}
+              {selectedCustomEnquiry.customCake.messageOnCake && (
+                <p>
+                  <strong className="text-[#303030]">Message on Cake:</strong>{' '}
+                  {selectedCustomEnquiry.customCake.messageOnCake}
+                </p>
+              )}
+              {selectedCustomEnquiry.customCake.dietaryNotes && (
+                <p>
+                  <strong className="text-[#303030]">Dietary Notes:</strong>{' '}
+                  {selectedCustomEnquiry.customCake.dietaryNotes}
+                </p>
+              )}
+              {selectedCustomEnquiry.customCake.additionalInstructions && (
+                <p>
+                  <strong className="text-[#303030]">Instructions:</strong>{' '}
+                  {selectedCustomEnquiry.customCake.additionalInstructions}
+                </p>
+              )}
+            </div>
+
+            {selectedCustomEnquiry.customCake.referenceImageIds &&
+            selectedCustomEnquiry.customCake.referenceImageIds.length > 0 ? (
+              <div className="grid grid-cols-2 gap-3">
+                {selectedCustomEnquiry.customCake.referenceImageIds.map((imgId) => (
+                  <div
+                    key={imgId}
+                    className="rounded-2xl overflow-hidden border border-[#F4C4CF] bg-[#FFF7F8]"
+                  >
+                    <SafeImage
+                      src={`imgref:${imgId}`}
+                      imageId={imgId}
+                      alt="Custom cake reference"
+                      className="w-full max-h-56 object-contain"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              selectedCustomEnquiry.customCake.referenceImageUrl && (
+                <div className="rounded-2xl overflow-hidden border border-[#F4C4CF] bg-[#FFF7F8]">
+                  <SafeImage
+                    src={selectedCustomEnquiry.customCake.referenceImageUrl}
+                    imageId={selectedCustomEnquiry.customCake.referenceImageId}
+                    alt="Custom cake reference"
+                    className="w-full max-h-60 object-contain"
+                  />
+                </div>
+              )
+            )}
+
+            <div className="border-t border-[#FFDBE2] pt-4 space-y-3">
+              <h4 className="font-semibold text-sm text-[#303030]">Quotation &amp; Status</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select
+                  value={ceStatus}
+                  onChange={(e) => setCeStatus(e.target.value as CustomCakeEnquiryStatus)}
+                  className="px-3 py-2 text-xs border border-[#F4C4CF] rounded-xl bg-white"
+                >
+                  <option value="new">New</option>
+                  <option value="reviewing">Reviewing</option>
+                  <option value="quoted">Quoted</option>
+                  <option value="accepted">Accepted</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  value={cePrice}
+                  onChange={(e) => setCePrice(e.target.value)}
+                  placeholder="Quoted Price (₹)"
+                  className="px-3 py-2 text-xs border border-[#F4C4CF] rounded-xl"
+                />
+              </div>
+              <textarea
+                rows={2}
+                value={ceNote}
+                onChange={(e) => setCeNote(e.target.value)}
+                placeholder="Internal notes or quoted terms..."
+                className="w-full px-3 py-2 text-xs border border-[#F4C4CF] rounded-xl"
+              />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={ceSaving}
+                  onClick={() => void handleUpdateCustomEnquiry('rejected')}
+                  className="px-3.5 py-2 text-xs font-semibold border border-[#FECACA] text-[#B91C1C] rounded-xl cursor-pointer"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  disabled={ceSaving}
+                  onClick={() => void handleUpdateCustomEnquiry()}
+                  className="px-4 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] text-[#303030] rounded-xl cursor-pointer"
+                >
+                  {ceSaving ? 'Saving...' : 'Save Quote / Status'}
+                </button>
+                <button
+                  type="button"
+                  disabled={ceSaving}
+                  onClick={() => void handleUpdateCustomEnquiry('accepted')}
+                  className="px-4 py-2 text-xs font-semibold bg-[#166534] text-white rounded-xl cursor-pointer"
+                >
+                  Mark Accepted
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

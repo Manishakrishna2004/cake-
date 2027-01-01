@@ -7,7 +7,6 @@ import {
   Heart,
   Mail,
   MapPin,
-  MessageCircle,
   Navigation,
   Phone,
   Sparkles,
@@ -18,7 +17,7 @@ import { formatCurrency } from '../lib/dateUtils';
 import type { AppView } from '../types/bakery';
 import { CakePlusMap } from './CakePlusMap';
 import { SafeImage } from './SafeImage';
-import { FacebookLogo, InstagramLogo, YouTubeLogo } from './SocialIcons';
+import { FacebookLogo, InstagramLogo, WhatsAppLogo, YouTubeLogo } from './SocialIcons';
 
 interface StaticViewProps {
   onNavigate: (view: AppView, category?: string) => void;
@@ -554,7 +553,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
             rel="noopener noreferrer"
             className="px-5 py-3 bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-semibold rounded-xl inline-flex items-center gap-2 shadow-md transition-colors"
           >
-            <MessageCircle className="w-4 h-4" />
+            <WhatsAppLogo variant="badge" className="w-4 h-4 shrink-0" />
             WhatsApp Cake+
           </a>
           <a
@@ -704,7 +703,7 @@ export function ContactView({ onNavigate }: StaticViewProps) {
               onClick={() => setSubmitted(true)}
               className="w-full py-3 px-5 bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
             >
-              <MessageCircle className="w-4 h-4" />
+              <WhatsAppLogo variant="badge" className="w-4 h-4 shrink-0" />
               Send Enquiry on WhatsApp
             </a>
 

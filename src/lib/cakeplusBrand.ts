@@ -189,10 +189,10 @@ export const CAKEPLUS_BRAND = {
     heroAccentImage: 'https://cakeplus.in/wp-content/uploads/2025/12/WebCake357-X-353-Px20-1.png',
     celebrateImage: 'https://cakeplus.in/wp-content/uploads/2025/12/WebCake410-X-270-Px7-1.png',
     galleryImages: [
-      'https://cakeplus.in/wp-content/uploads/2025/12/1-1.png',
-      'https://cakeplus.in/wp-content/uploads/2025/12/3-1.png',
-      'https://cakeplus.in/wp-content/uploads/2025/12/2-1.png',
-      'https://cakeplus.in/wp-content/uploads/2025/12/4.png',
+      '/src/assets/images/about_bakery_display_1798795536103.jpg',
+      '/src/assets/images/about_baker_decorating_1798795537710.jpg',
+      '/src/assets/images/about_pastries_closeup_1798795537747.jpg',
+      '/src/assets/images/about_bakery_counter_clean_1798795559515.jpg',
     ],
     sweetMemoryImages: [
       'https://cakeplus.in/wp-content/uploads/2025/12/WebCake-275X275-2-1.png',

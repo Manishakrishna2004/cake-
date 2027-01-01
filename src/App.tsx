@@ -18,12 +18,18 @@ import {
   syncTwoDayDeliveryReminders,
 } from './lib/firestoreService';
 import { isStaffActivationInProgress } from './lib/staffInviteService';
+import {
+  isCampaignActiveAt,
+  parseCampaignBoundMs,
+  subscribeToPublishedStorefrontCampaigns,
+} from './lib/broadcastService';
 import { CAKEPLUS_PUBLIC_FALLBACK, DEFAULT_CUSTOM_CAKE_OPTIONS } from './lib/seedData';
 import {
   isKitchenRole,
   type Address,
   type AppView,
   type BakeryNotification,
+  type BroadcastCampaign,
   type CartItem,
   type CustomCakeOptionsConfig,
   type KitchenStaff,
@@ -43,6 +49,7 @@ import { CustomCakeStudio } from './components/CustomCakeStudio';
 import { CartView } from './components/CartView';
 import { OrdersView } from './components/OrdersView';
 import { AccountView } from './components/AccountView';
+import { FestivalPromotionPopup } from './components/FestivalPromotionPopup';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { OwnerDashboard, type OwnerTab } from './components/OwnerDashboard';
 import { KitchenDashboard } from './components/KitchenDashboard';
@@ -119,6 +126,7 @@ export default function App() {
   const [view, setView] = useState<AppView>(initialRoute.view);
   const [staffLoginMode, setStaffLoginMode] = useState<boolean>(initialRoute.staffMode);
   const [staffInviteToken, setStaffInviteToken] = useState<string>(initialRoute.inviteToken);
+  const [postAuthRedirect, setPostAuthRedirect] = useState<AppView | null>(null);
   const [catalogCategory, setCatalogCategory] = useState<string>('All Cakes');
   const [ownerTab, setOwnerTab] = useState<OwnerTab>('overview');
 
@@ -140,6 +148,17 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [firestoreOffline, setFirestoreOffline] = useState(false);
+  const [rawStorefrontCampaigns, setRawStorefrontCampaigns] = useState<BroadcastCampaign[]>([]);
+  const [promoClockMs, setPromoClockMs] = useState<number>(() => Date.now());
+  const [dismissedPromoKeys, setDismissedPromoKeys] = useState<string[]>(() => {
+    try {
+      const raw = sessionStorage.getItem('cakeplus_seen_promo_keys_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -175,8 +194,14 @@ export default function App() {
     if (typeof window === 'undefined') return;
     const nextHash =
       next === 'login' && staffMode ? '#staff-login' : next === 'store' ? '' : `#${next}`;
-    if (window.location.hash !== nextHash) {
-      const base = window.location.pathname + window.location.search;
+    const isLeavingActivation =
+      next !== 'activate-staff' &&
+      (window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '') === 'activate-staff' ||
+        new URLSearchParams(window.location.search).has('token'));
+    const base = isLeavingActivation
+      ? '/'
+      : window.location.pathname + window.location.search;
+    if (isLeavingActivation || window.location.hash !== nextHash) {
       window.history.replaceState(null, '', base + nextHash);
     }
   }, []);
@@ -208,6 +233,9 @@ export default function App() {
       }
       const nextStaffMode = next === 'login' ? Boolean(options?.staffMode) : false;
       setStaffLoginMode(nextStaffMode);
+      if (next !== 'login') {
+        setPostAuthRedirect(null);
+      }
       setView(next);
       syncHash(next, nextStaffMode);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -336,6 +364,85 @@ export default function App() {
   useEffect(() => {
     void fetchCustomCakeOptions().then(setCustomOptions);
   }, []);
+
+  // Single live listener for published storefront Festival Promotions (drives both popup & homepage section).
+  useEffect(() => {
+    return subscribeToPublishedStorefrontCampaigns((items) => {
+      setRawStorefrontCampaigns(items);
+      setPromoClockMs(Date.now());
+    });
+  }, []);
+
+  // Wake up right at the next scheduled start or expiry timestamp (max 60s poll fallback)
+  // so popups auto-close on expiry and start on schedule even without a page reload.
+  useEffect(() => {
+    if (rawStorefrontCampaigns.length === 0) return;
+    const now = Date.now();
+    let nextBoundaryMs = now + 60_000;
+    for (const c of rawStorefrontCampaigns) {
+      const bounds = [
+        parseCampaignBoundMs(c.scheduledFor, 'start'),
+        parseCampaignBoundMs(c.validFrom, 'start'),
+        parseCampaignBoundMs(c.validUntil, 'end'),
+      ];
+      for (const b of bounds) {
+        if (b !== null && b > now && b < nextBoundaryMs) {
+          nextBoundaryMs = b + 250;
+        }
+      }
+    }
+    const delay = Math.max(500, Math.min(60_000, nextBoundaryMs - now));
+    const timer = window.setTimeout(() => {
+      setPromoClockMs(Date.now());
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [rawStorefrontCampaigns, promoClockMs]);
+
+  const activeStorefrontCampaigns = useMemo(
+    () => rawStorefrontCampaigns.filter((c) => isCampaignActiveAt(c, promoClockMs)),
+    [rawStorefrontCampaigns, promoClockMs]
+  );
+
+  const promoViewerKey = useMemo(() => {
+    if (!authReady) return null;
+    if (isOwner || isKitchenOnly) return null;
+    if (!userProfile) return 'guest';
+    if (userProfile.role === 'customer') return `user:${userProfile.uid}`;
+    return null;
+  }, [authReady, isOwner, isKitchenOnly, userProfile]);
+
+  const canShowPromoPopup = Boolean(
+    promoViewerKey &&
+      view !== 'login' &&
+      view !== 'owner' &&
+      view !== 'kitchen' &&
+      view !== 'activate-staff' &&
+      !needsCustomerProfileCompletion
+  );
+
+  const activePopupPromotion = useMemo(() => {
+    if (!canShowPromoPopup || !promoViewerKey) return null;
+    const activePromos = activeStorefrontCampaigns.filter((c) => c.kind === 'promotion');
+    return (
+      activePromos.find((promo) => !dismissedPromoKeys.includes(`${promoViewerKey}:${promo.id}`)) ??
+      null
+    );
+  }, [canShowPromoPopup, promoViewerKey, activeStorefrontCampaigns, dismissedPromoKeys]);
+
+  const handleClosePromoPopup = useCallback(() => {
+    if (!activePopupPromotion || !promoViewerKey) return;
+    const key = `${promoViewerKey}:${activePopupPromotion.id}`;
+    setDismissedPromoKeys((prev) => {
+      if (prev.includes(key)) return prev;
+      const next = [...prev, key];
+      try {
+        sessionStorage.setItem('cakeplus_seen_promo_keys_v1', JSON.stringify(next));
+      } catch {
+        // Ignore sessionStorage errors in restricted browsing modes
+      }
+      return next;
+    });
+  }, [activePopupPromotion, promoViewerKey]);
 
   useEffect(() => {
     const q = isOwner
@@ -789,6 +896,7 @@ export default function App() {
             {view === 'store' && (
               <StorefrontHome
                 products={products}
+                activeCampaigns={activeStorefrontCampaigns}
                 onNavigate={navigate}
                 onSelectProduct={handleSelectProduct}
                 onToast={showToast}
@@ -855,7 +963,17 @@ export default function App() {
                 onUpdateQty={handleUpdateCartQty}
                 onRemoveItem={handleRemoveCartItem}
                 onClearCart={() => setCart([])}
-                onNavigate={navigate}
+                onNavigate={(next, category) => {
+                  if (next === 'login') {
+                    setPostAuthRedirect('cart');
+                    setStaffLoginMode(false);
+                    setView('login');
+                    syncHash('login', false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    return;
+                  }
+                  navigate(next, category);
+                }}
               />
             )}
 
@@ -979,7 +1097,7 @@ export default function App() {
               <AuthView
                 defaultStaffMode={staffLoginMode}
                 onSuccess={(msg) =>
-                  void handleAuthSuccess('store', msg || 'Signed in successfully.')
+                  void handleAuthSuccess(postAuthRedirect || 'store', msg || 'Signed in successfully.')
                 }
                 onNavigateStaffLogin={() => navigate('login', undefined, { staffMode: true })}
               />
@@ -1013,6 +1131,12 @@ export default function App() {
           }
         }}
         onSelectOrder={() => navigate(isOwner ? 'owner' : isKitchen ? 'kitchen' : 'orders')}
+      />
+
+      <FestivalPromotionPopup
+        promotion={activePopupPromotion}
+        onClose={handleClosePromoPopup}
+        onToast={showToast}
       />
 
       {toast && (

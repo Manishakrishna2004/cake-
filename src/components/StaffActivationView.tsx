@@ -36,8 +36,9 @@ export function StaffActivationView({
   const [loading, setLoading] = useState(true);
   const [invitation, setInvitation] = useState<StaffInvitation | null>(null);
   const [invalidReason, setInvalidReason] = useState<
-    'invalid' | 'used' | 'revoked' | 'expired' | null
+    'invalid' | 'used' | 'revoked' | 'expired' | 'network' | null
   >(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   // Standard new-account activation fields
   const [password, setPassword] = useState('');
@@ -47,6 +48,7 @@ export function StaffActivationView({
 
   // Existing-account authenticated conversion fields
   const [existingMode, setExistingMode] = useState(false);
+  const [existingNotice, setExistingNotice] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -66,6 +68,8 @@ export function StaffActivationView({
     convertedFromCustomer?: boolean;
     passwordUpdated?: boolean;
     alreadyKitchenStaff?: boolean;
+    needsPasswordSetup?: boolean;
+    passwordSetupEmailSent?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -73,6 +77,7 @@ export function StaffActivationView({
     setLoading(true);
     setError(null);
     setResetSentMsg(null);
+    setExistingNotice(null);
     setInvalidReason(null);
     setInvitation(null);
     setExistingMode(false);
@@ -95,7 +100,7 @@ export function StaffActivationView({
       })
       .catch(() => {
         if (!cancelled) {
-          setInvalidReason('invalid');
+          setInvalidReason('network');
         }
       })
       .finally(() => {
@@ -105,7 +110,7 @@ export function StaffActivationView({
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, retryCount]);
 
   const handleActivate = async (e: FormEvent) => {
     e.preventDefault();
@@ -141,6 +146,9 @@ export function StaffActivationView({
         setPassword('');
         setConfirmPassword('');
         setExistingMode(true);
+        setExistingNotice(
+          'An existing Cake+ account already uses this email. Verify ownership below with your current password or Google to convert it to Kitchen Staff.'
+        );
         setError(null);
       } else {
         setError(
@@ -233,15 +241,16 @@ export function StaffActivationView({
   };
 
   const handleSendResetEmail = async () => {
-    if (!invitation?.email) return;
+    const rawEmail = invitation?.email || activated?.email || '';
+    if (!rawEmail) return;
     setError(null);
     setResetSentMsg(null);
     setBusy(true);
     try {
-      const targetEmail = invitation.email.trim().toLowerCase();
+      const targetEmail = rawEmail.trim().toLowerCase();
       await sendPasswordResetEmail(auth, targetEmail);
       setResetSentMsg(
-        `Password reset link sent to ${targetEmail}. Reset your password from your inbox, then return here and sign in with it to finish conversion.`
+        `Password setup/reset link sent to ${targetEmail}. Check your inbox (and spam folder) to set your private password, then sign in on Kitchen Staff Login.`
       );
     } catch {
       setError('Unable to send a password reset email right now. Please try again in a moment.');
@@ -330,25 +339,52 @@ export function StaffActivationView({
                     </>
                   )}
                 </p>
-                <div className="p-3.5 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] text-xs text-[#303030] leading-relaxed">
+                <div className="p-3.5 rounded-xl bg-[#FFF7F8] border border-[#F4C4CF] text-xs text-[#303030] leading-relaxed space-y-2">
                   {activated.verificationSent ? (
-                    <>
+                    <p>
                       We&apos;ve sent a verification email to <strong>{activated.email}</strong>.
-                      Please click the link in your inbox first, then sign in on the Kitchen Staff
-                      Login page.
-                    </>
+                      Please click the link in your inbox (check Spam/Junk too), then sign in on the
+                      Kitchen Staff Login page.
+                    </p>
+                  ) : null}
+                  {activated.needsPasswordSetup ? (
+                    <p>
+                      {activated.passwordSetupEmailSent
+                        ? `Your account originally used Google Sign-In, so we sent a password setup email to ${activated.email}. Use that link to create your private Kitchen Staff password (check Spam/Junk too), then sign in below.`
+                        : `Your account originally used Google Sign-In and does not have a password yet. Click "Send Password Setup Email" below to create one before using Kitchen Staff Login.`}
+                    </p>
                   ) : activated.passwordUpdated ? (
-                    <>
+                    <p>
                       Your private Kitchen Staff password is set. Sign in on the Kitchen Staff Login
                       page to open your Kitchen Dashboard.
-                    </>
-                  ) : (
-                    <>
+                    </p>
+                  ) : !activated.verificationSent ? (
+                    <p>
                       Sign in on the Kitchen Staff Login page using your email and existing password
                       to open your Kitchen Dashboard.
-                    </>
-                  )}
+                    </p>
+                  ) : null}
                 </div>
+                {resetSentMsg && (
+                  <div className="p-3 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534] leading-relaxed">
+                    {resetSentMsg}
+                  </div>
+                )}
+                {error && (
+                  <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] leading-relaxed">
+                    {error}
+                  </div>
+                )}
+                {activated.needsPasswordSetup && !activated.passwordSetupEmailSent && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSendResetEmail()}
+                    className="w-full py-2.5 px-4 bg-white border border-[#F4C4CF] text-[#E34F4D] text-xs font-semibold rounded-xl hover:bg-[#FFF7F8] cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? 'Sending...' : 'Send Password Setup Email'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onGoToStaffLogin}
@@ -362,34 +398,50 @@ export function StaffActivationView({
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#B91C1C]">
                   <ShieldAlert className="w-4 h-4" />
-                  <span>Invitation Unavailable</span>
+                  <span>
+                    {invalidReason === 'network' ? 'Connection Issue' : 'Invitation Unavailable'}
+                  </span>
                 </div>
                 <h1 className="font-display text-2xl sm:text-3xl text-[#303030]">
-                  {invalidReason === 'used'
-                    ? 'Invitation Already Activated'
-                    : invalidReason === 'expired'
-                      ? 'Invitation Link Expired'
-                      : invalidReason === 'revoked'
-                        ? 'Invitation Replaced or Revoked'
-                        : 'Invalid Activation Link'}
+                  {invalidReason === 'network'
+                    ? 'Could Not Verify Link'
+                    : invalidReason === 'used'
+                      ? 'Invitation Already Activated'
+                      : invalidReason === 'expired'
+                        ? 'Invitation Link Expired'
+                        : invalidReason === 'revoked'
+                          ? 'Invitation Replaced or Revoked'
+                          : 'Invalid Activation Link'}
                 </h1>
                 <p className="text-sm text-[#4A4A4A] leading-relaxed">
-                  {invalidReason === 'used'
-                    ? 'This single-use invitation has already been activated. Sign in with your email and the password you set.'
-                    : invalidReason === 'expired'
-                      ? 'This invitation link has passed its 72-hour validity window. Please ask the Cake+ Owner to resend your invitation.'
-                      : invalidReason === 'revoked'
-                        ? 'This invitation is no longer active because a newer link was sent, the account was converted, or the invitation was deactivated.'
-                        : 'We could not verify this activation link. Please open the exact link provided by the Cake+ Owner.'}
+                  {invalidReason === 'network'
+                    ? 'We could not reach Cake+ to verify your invitation right now. Please check your internet connection and tap Retry.'
+                    : invalidReason === 'used'
+                      ? 'This single-use invitation has already been activated. Sign in with your email and the password you set.'
+                      : invalidReason === 'expired'
+                        ? 'This invitation link has passed its 72-hour validity window. Please ask the Cake+ Owner to resend your invitation.'
+                        : invalidReason === 'revoked'
+                          ? 'This invitation is no longer active because a newer link was sent, the account was converted, or the invitation was deactivated.'
+                          : 'We could not verify this activation link. Please open the exact link provided by the Cake+ Owner.'}
                 </p>
                 <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={onGoToStaffLogin}
-                    className="flex-1 py-2.5 px-4 bg-[#E34F4D] text-white text-xs font-semibold rounded-xl hover:bg-[#c93e3c] cursor-pointer"
-                  >
-                    Kitchen Staff Login
-                  </button>
+                  {invalidReason === 'network' ? (
+                    <button
+                      type="button"
+                      onClick={() => setRetryCount((c) => c + 1)}
+                      className="flex-1 py-2.5 px-4 bg-[#E34F4D] text-white text-xs font-semibold rounded-xl hover:bg-[#c93e3c] cursor-pointer"
+                    >
+                      Retry Verification
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onGoToStaffLogin}
+                      className="flex-1 py-2.5 px-4 bg-[#E34F4D] text-white text-xs font-semibold rounded-xl hover:bg-[#c93e3c] cursor-pointer"
+                    >
+                      Kitchen Staff Login
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onGoHome}
@@ -436,6 +488,12 @@ export function StaffActivationView({
                     Note: This browser is currently signed in as{' '}
                     <strong>{auth.currentUser?.email}</strong>. Completing verification will switch
                     this tab&apos;s session.
+                  </div>
+                )}
+
+                {existingNotice && (
+                  <div className="p-3.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534] leading-relaxed">
+                    {existingNotice}
                   </div>
                 )}
 
@@ -627,6 +685,14 @@ export function StaffActivationView({
                     <strong>Job Role:</strong> {invitation.jobRole}
                   </p>
                 </div>
+
+                {activeSessionMismatch && (
+                  <div className="p-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E] leading-relaxed">
+                    Note: This browser is currently signed in as{' '}
+                    <strong>{auth.currentUser?.email}</strong>. Activating this invitation will sign
+                    out that session in this tab.
+                  </div>
+                )}
 
                 {error && (
                   <div className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] leading-relaxed">

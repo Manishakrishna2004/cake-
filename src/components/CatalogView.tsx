@@ -57,7 +57,7 @@ export function CatalogView({
   const [category, setCategory] = useState<string>(defaultAllLabel);
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [eggFilter, setEggFilter] = useState<'all' | 'Eggless' | 'With Egg'>('all');
-  const [maxPrice, setMaxPrice] = useState<number>(1500);
+  const [maxPriceLimit, setMaxPriceLimit] = useState<number | null>(null);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
 
   // Modal variation state
@@ -76,7 +76,7 @@ export function CatalogView({
     }
     setSearch('');
     setEggFilter('all');
-    setMaxPrice(1500);
+    setMaxPriceLimit(null);
     setOnlyAvailable(false);
   }, [mode, initialCategory, defaultAllLabel, availableCategories]);
 
@@ -117,6 +117,18 @@ export function CatalogView({
     );
   }, [publishedProducts, mode]);
 
+  const priceCeiling = useMemo(() => {
+    const highest = scopedProducts.reduce(
+      (max, p) => Math.max(max, Number(p.price) || 0),
+      0
+    );
+    const rounded = Math.ceil(highest / 100) * 100;
+    return Math.max(1500, rounded);
+  }, [scopedProducts]);
+
+  const effectiveMaxPrice =
+    maxPriceLimit === null ? priceCeiling : Math.min(maxPriceLimit, priceCeiling);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = scopedProducts.filter((p) => {
@@ -137,12 +149,13 @@ export function CatalogView({
         if (types.length > 0 && !types.some((t) => t === eggFilter.toLowerCase())) return false;
       }
 
-      if (p.price > maxPrice) return false;
+      if (maxPriceLimit !== null && p.price > effectiveMaxPrice) return false;
       if (onlyAvailable && !p.isAvailable) return false;
 
       if (
         q &&
         !p.name.toLowerCase().includes(q) &&
+        !(p.flavour ?? '').toLowerCase().includes(q) &&
         !p.description.toLowerCase().includes(q) &&
         !p.category.toLowerCase().includes(q) &&
         !(p.categories ?? []).some((c) => c.toLowerCase().includes(q))
@@ -175,7 +188,17 @@ export function CatalogView({
         break;
     }
     return sorted;
-  }, [scopedProducts, search, category, mode, eggFilter, maxPrice, onlyAvailable, sortBy]);
+  }, [
+    scopedProducts,
+    search,
+    category,
+    mode,
+    eggFilter,
+    maxPriceLimit,
+    effectiveMaxPrice,
+    onlyAvailable,
+    sortBy,
+  ]);
 
   const activeDetailPrice = selectedProduct
     ? calculateCakePlusVariantPrice(
@@ -192,17 +215,33 @@ export function CatalogView({
         ? 'Cake Plus · Shop Online'
         : 'Cake Plus Catalogue';
 
+  const isCatalogBoost = mode === 'cakes' || mode === 'products';
+
   return (
     <div>
       {/* Page Title */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 lg:pt-10 pb-5 flex flex-col md:flex-row md:items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D] mb-1">
+          <p
+            className={`${
+              isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+            } font-semibold tracking-wider uppercase text-[#E34F4D] mb-1`}
+          >
             {pageKicker}
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl text-[#303030]">{category}</h1>
+          <h1
+            className={`font-display ${
+              isCatalogBoost ? 'text-[28px] sm:text-[34px]' : 'text-3xl sm:text-4xl'
+            } text-[#303030]`}
+          >
+            {category}
+          </h1>
         </div>
-        <p className="text-sm text-[#4A4A4A] font-mono tabular-nums">
+        <p
+          className={`${
+            isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+          } text-[#4A4A4A] font-mono tabular-nums`}
+        >
           Showing {filtered.length} result{filtered.length === 1 ? '' : 's'}
         </p>
       </div>
@@ -229,7 +268,9 @@ export function CatalogView({
                 <button
                   key={cat}
                   onClick={() => setCategory(cat)}
-                  className={`px-4 py-2 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-4 py-2 ${
+                    isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                  } font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-[#E34F4D] text-white'
                       : 'bg-white border border-[#F4C4CF] text-[#4A4A4A] hover:border-[#E34F4D] hover:text-[#E34F4D]'
@@ -266,7 +307,9 @@ export function CatalogView({
                   ? 'Search ice cream, juice, milkshake, cookies, chat...'
                   : 'Search black forest, pineapple, birthday cake...'
               }
-              className="w-full pl-10 pr-4 py-2 text-sm bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl focus:outline-none focus:border-[#E34F4D]"
+              className={`w-full pl-10 pr-4 py-2 ${
+                isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+              } bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl focus:outline-none focus:border-[#E34F4D]`}
             />
           </div>
 
@@ -276,7 +319,9 @@ export function CatalogView({
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
               aria-label="Sort products"
-              className="w-full px-3 py-2 text-sm bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl focus:outline-none focus:border-[#E34F4D]"
+              className={`w-full px-3 py-2 ${
+                isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+              } bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl focus:outline-none focus:border-[#E34F4D]`}
             >
               <option value="default">Default sorting</option>
               <option value="popularity">Sort by popularity</option>
@@ -293,7 +338,9 @@ export function CatalogView({
                 value={eggFilter}
                 onChange={(e) => setEggFilter(e.target.value as 'all' | 'Eggless' | 'With Egg')}
                 aria-label="Filter by cake type"
-                className="w-full px-3 py-2 text-sm bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl focus:outline-none"
+                className={`w-full px-3 py-2 ${
+                  isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+                } bg-[#FFF7F8] border border-[#F4C4CF] rounded-xl focus:outline-none`}
               >
                 <option value="all">All Types</option>
                 <option value="Eggless">Eggless</option>
@@ -303,17 +350,24 @@ export function CatalogView({
           )}
 
           <div className="md:col-span-2 flex flex-col gap-1">
-            <label className="text-[11px] font-medium text-[#4A4A4A] flex justify-between">
+            <label
+              className={`${
+                isCatalogBoost ? 'text-[10.5px]' : 'text-[11px]'
+              } font-medium text-[#4A4A4A] flex justify-between`}
+            >
               <span>Max Price</span>
-              <span className="font-mono tabular-nums">₹{maxPrice}</span>
+              <span className="font-mono tabular-nums">₹{effectiveMaxPrice}</span>
             </label>
             <input
               type="range"
               min={50}
-              max={1500}
+              max={priceCeiling}
               step={50}
-              value={maxPrice}
-              onChange={(e) => setMaxPrice(Number(e.target.value))}
+              value={effectiveMaxPrice}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setMaxPriceLimit(next >= priceCeiling ? null : next);
+              }}
               className="accent-[#E34F4D]"
             />
           </div>
@@ -325,7 +379,11 @@ export function CatalogView({
                 : 'md:col-span-1 flex items-center md:justify-end'
             }
           >
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A4A4A] cursor-pointer select-none whitespace-nowrap">
+            <label
+              className={`inline-flex items-center gap-2 ${
+                isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+              } font-medium text-[#4A4A4A] cursor-pointer select-none whitespace-nowrap`}
+            >
               <input
                 type="checkbox"
                 checked={onlyAvailable}
@@ -340,8 +398,14 @@ export function CatalogView({
         {/* Product Grid */}
         {filtered.length === 0 ? (
           <div className="bg-white border border-[#F4C4CF] rounded-2xl p-12 text-center">
-            <p className="font-display text-2xl text-[#303030] mb-2">No products found</p>
-            <p className="text-sm text-[#4A4A4A] mb-5">
+            <p
+              className={`font-display ${
+                isCatalogBoost ? 'text-[22px]' : 'text-2xl'
+              } text-[#303030] mb-2`}
+            >
+              No products found
+            </p>
+            <p className={`${isCatalogBoost ? 'text-[13.5px]' : 'text-sm'} text-[#4A4A4A] mb-5`}>
               Try resetting your category, sort, or price filter.
             </p>
             <button
@@ -350,10 +414,12 @@ export function CatalogView({
                 setCategory(defaultAllLabel);
                 setSortBy('default');
                 setEggFilter('all');
-                setMaxPrice(1500);
+                setMaxPriceLimit(null);
                 setOnlyAvailable(false);
               }}
-              className="px-5 py-2.5 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl cursor-pointer"
+              className={`px-5 py-2.5 ${
+                isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+              } font-semibold bg-[#E34F4D] text-white rounded-xl cursor-pointer`}
             >
               Reset Filters
             </button>
@@ -380,7 +446,11 @@ export function CatalogView({
                     />
                   </button>
                   <div className="p-4 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                    <div
+                      className={`flex items-center justify-between gap-2 ${
+                        isCatalogBoost ? 'text-[11px]' : 'text-[11px]'
+                      } mb-1.5`}
+                    >
                       <span className="text-[#E34F4D] font-medium truncate">
                         {product.category}
                       </span>
@@ -390,11 +460,15 @@ export function CatalogView({
                     </div>
                     <button
                       onClick={() => onSelectProduct(product)}
-                      className="text-left font-semibold text-base text-[#303030] mb-1 line-clamp-1 group-hover:text-[#E34F4D] cursor-pointer transition-colors"
+                      className={`text-left font-semibold ${
+                        isCatalogBoost ? 'text-[16px] leading-snug' : 'text-base'
+                      } text-[#303030] ${
+                        isCatalogBoost ? 'mb-4' : 'mb-1'
+                      } line-clamp-1 group-hover:text-[#E34F4D] cursor-pointer transition-colors`}
                     >
                       {product.name}
                     </button>
-                    {hasVariants && (
+                    {!isCatalogBoost && hasVariants && (
                       <p className="text-[11px] text-[#4A4A4A] mb-1.5 truncate">
                         {(product.cakeTypes ?? []).join(' / ')}
                         {product.weights && product.weights.length > 0
@@ -402,11 +476,17 @@ export function CatalogView({
                           : ''}
                       </p>
                     )}
-                    <p className="text-xs text-[#4A4A4A] line-clamp-2 mb-4 flex-1">
-                      {product.description}
-                    </p>
-                    <div className="flex items-center justify-between pt-3 border-t border-[#FFDBE2] gap-2">
-                      <span className="font-mono text-sm font-semibold text-[#303030] tabular-nums">
+                    {!isCatalogBoost && (
+                      <p className="text-xs text-[#4A4A4A] line-clamp-2 mb-4 flex-1">
+                        {product.description}
+                      </p>
+                    )}
+                    <div className="mt-auto flex items-center justify-between pt-3 border-t border-[#FFDBE2] gap-2">
+                      <span
+                        className={`font-mono ${
+                          isCatalogBoost ? 'text-[14px]' : 'text-sm'
+                        } font-semibold text-[#303030] tabular-nums`}
+                      >
                         {product.maxPrice && product.maxPrice > product.price
                           ? `${formatCurrency(product.price)}–${formatCurrency(product.maxPrice)}`
                           : formatCurrency(product.price)}
@@ -418,7 +498,9 @@ export function CatalogView({
                             ? onSelectProduct(product)
                             : onAddToCart(product, 1, { unitPrice: product.price })
                         }
-                        className="px-3.5 py-1.5 text-xs font-semibold bg-[#E34F4D] text-white rounded-lg hover:bg-[#c93e3c] disabled:opacity-40 whitespace-nowrap cursor-pointer transition-colors"
+                        className={`px-3.5 py-1.5 ${
+                          isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                        } font-semibold bg-[#E34F4D] text-white rounded-lg hover:bg-[#c93e3c] disabled:opacity-40 whitespace-nowrap cursor-pointer transition-colors`}
                       >
                         {hasVariants ? 'Select Options' : 'Add to Cart'}
                       </button>
@@ -474,36 +556,83 @@ export function CatalogView({
             <div className="p-6 sm:p-8 flex flex-col justify-between gap-5">
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
-                  <p className="text-xs font-semibold text-[#E34F4D]">
-                    {selectedProduct.category}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <p
+                      className={`${
+                        isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                      } font-semibold text-[#E34F4D]`}
+                    >
+                      {selectedProduct.category}
+                    </p>
+                    <span
+                      className={`px-2 py-0.5 rounded-md border font-semibold whitespace-nowrap ${
+                        isCatalogBoost ? 'text-[10.5px]' : 'text-[11px]'
+                      } ${
+                        selectedProduct.isAvailable
+                          ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                          : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                      }`}
+                    >
+                      {selectedProduct.isAvailable ? 'In Stock' : 'Out of Stock'}
+                    </span>
+                  </div>
                   <button
                     onClick={() => onSelectProduct(null)}
                     aria-label="Close product details"
-                    className="p-1 text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer transition-colors"
+                    className="p-1 text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer transition-colors shrink-0"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                <h2 className="font-display text-2xl sm:text-3xl text-[#303030]">
+                <h2
+                  className={`font-display ${
+                    isCatalogBoost ? 'text-[24px] sm:text-[30px]' : 'text-2xl sm:text-3xl'
+                  } text-[#303030]`}
+                >
                   {selectedProduct.name}
                 </h2>
-                <p className="font-mono text-2xl font-semibold text-[#E34F4D] tabular-nums">
+                <p
+                  className={`font-mono ${
+                    isCatalogBoost ? 'text-[24px]' : 'text-2xl'
+                  } font-semibold text-[#E34F4D] tabular-nums`}
+                >
                   {formatCurrency(activeDetailPrice)}
                 </p>
-                <p className="text-sm text-[#4A4A4A] leading-relaxed">
+                {selectedProduct.flavour?.trim() && (
+                  <p
+                    className={`${
+                      isCatalogBoost ? 'text-[12px]' : 'text-xs'
+                    } text-[#4A4A4A]`}
+                  >
+                    <span className="font-semibold text-[#303030]">Flavour:</span>{' '}
+                    {selectedProduct.flavour}
+                  </p>
+                )}
+                <p
+                  className={`${
+                    isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+                  } text-[#4A4A4A] leading-relaxed`}
+                >
                   {selectedProduct.description}
                 </p>
 
                 {selectedProduct.cakeTypes && selectedProduct.cakeTypes.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-[#303030] mb-2">Cake Type</p>
+                    <p
+                      className={`${
+                        isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                      } font-semibold text-[#303030] mb-2`}
+                    >
+                      Cake Type
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       {selectedProduct.cakeTypes.map((ct) => (
                         <button
                           key={ct}
                           onClick={() => setDetailCakeType(ct)}
-                          className={`px-4 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
+                          className={`px-4 py-2 ${
+                            isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                          } font-semibold rounded-xl border cursor-pointer ${
                             detailCakeType === ct
                               ? 'bg-[#E34F4D] text-white border-[#E34F4D]'
                               : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#E34F4D]'
@@ -518,13 +647,21 @@ export function CatalogView({
 
                 {selectedProduct.weights && selectedProduct.weights.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-[#303030] mb-2">Select Weight</p>
+                    <p
+                      className={`${
+                        isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                      } font-semibold text-[#303030] mb-2`}
+                    >
+                      Select Weight
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       {selectedProduct.weights.map((w) => (
                         <button
                           key={w}
                           onClick={() => setDetailWeight(w)}
-                          className={`px-3.5 py-2 text-xs font-semibold rounded-xl border cursor-pointer ${
+                          className={`px-3.5 py-2 ${
+                            isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                          } font-semibold rounded-xl border cursor-pointer ${
                             detailWeight === w
                               ? 'bg-[#303030] text-white border-[#303030]'
                               : 'bg-white text-[#4A4A4A] border-[#F4C4CF] hover:border-[#303030]'
@@ -539,8 +676,18 @@ export function CatalogView({
 
                 {selectedProduct.nutrition && (
                   <div className="pt-3 border-t border-[#FFDBE2]">
-                    <p className="text-xs font-semibold text-[#303030] mb-1">Nutrition Details</p>
-                    <p className="text-[11px] text-[#4A4A4A] leading-relaxed">
+                    <p
+                      className={`${
+                        isCatalogBoost ? 'text-[11.5px]' : 'text-xs'
+                      } font-semibold text-[#303030] mb-1`}
+                    >
+                      Nutrition Details
+                    </p>
+                    <p
+                      className={`${
+                        isCatalogBoost ? 'text-[11px]' : 'text-[11px]'
+                      } text-[#4A4A4A] leading-relaxed`}
+                    >
                       {selectedProduct.nutrition}
                     </p>
                   </div>
@@ -551,14 +698,24 @@ export function CatalogView({
                 <div className="inline-flex items-center border border-[#F4C4CF] rounded-xl bg-[#FFF7F8]">
                   <button
                     onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                    className="px-3.5 py-2.5 text-sm font-semibold text-[#303030] cursor-pointer"
+                    className={`px-3.5 py-2.5 ${
+                      isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+                    } font-semibold text-[#303030] cursor-pointer`}
                   >
                     −
                   </button>
-                  <span className="px-3 font-mono text-sm tabular-nums">{detailQty}</span>
+                  <span
+                    className={`px-3 font-mono ${
+                      isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+                    } tabular-nums`}
+                  >
+                    {detailQty}
+                  </span>
                   <button
                     onClick={() => setDetailQty((q) => q + 1)}
-                    className="px-3.5 py-2.5 text-sm font-semibold text-[#303030] cursor-pointer"
+                    className={`px-3.5 py-2.5 ${
+                      isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+                    } font-semibold text-[#303030] cursor-pointer`}
                   >
                     +
                   </button>
@@ -573,7 +730,9 @@ export function CatalogView({
                     });
                     onSelectProduct(null);
                   }}
-                  className="flex-1 py-3 px-5 bg-[#E34F4D] text-white text-sm font-semibold rounded-xl hover:bg-[#c93e3c] disabled:opacity-40 cursor-pointer transition-colors"
+                  className={`flex-1 py-3 px-5 bg-[#E34F4D] text-white ${
+                    isCatalogBoost ? 'text-[13.5px]' : 'text-sm'
+                  } font-semibold rounded-xl hover:bg-[#c93e3c] disabled:opacity-40 cursor-pointer transition-colors`}
                 >
                   Add to Cart · {formatCurrency(activeDetailPrice * detailQty)}
                 </button>

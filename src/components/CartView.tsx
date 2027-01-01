@@ -580,8 +580,14 @@ export function CartView({
                     ? `Retry Online Payment (Test) · ${formatCurrency(total)}`
                     : `Pay Online (Test Mode) · ${formatCurrency(total)}`
                   : `Place Order · ${formatCurrency(total)}`
-              : 'Log In to Checkout'}
+              : 'Log In or Register to Place Order'}
           </button>
+
+          {!userProfile && (
+            <p className="text-[11px] text-center text-[#6E6E6E]">
+              Your cart items are saved — you’ll return right here after signing in or registering.
+            </p>
+          )}
 
           {pendingOnlineOrder && (
             <button

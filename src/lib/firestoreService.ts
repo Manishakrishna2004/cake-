@@ -2,14 +2,20 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
   orderBy,
   query,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
   runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
@@ -30,6 +36,7 @@ import {
   isKitchenRole,
   type Address,
   BakeryNotification,
+  BroadcastEmailStatus,
   CustomCakeOptionsConfig,
   CustomCakeSpec,
   KitchenStaff,
@@ -317,12 +324,127 @@ export async function importCakePlusCatalogToFirestore(ownerUid: string): Promis
   }
 }
 
+export interface NewProductBroadcastResult {
+  notifiedCount: number;
+  alreadyBroadcast: boolean;
+  emailStatus?: BroadcastEmailStatus;
+  emailSentCount: number;
+  emailFailedCount: number;
+  emailSkippedInvalidCount: number;
+  emailMessage?: string;
+}
+
+const NEW_PRODUCT_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isEligibleForNewProductAlert(
+  user: Partial<UserProfile> | null | undefined
+): user is UserProfile {
+  return Boolean(
+    user &&
+      typeof user.uid === 'string' &&
+      user.uid.trim().length > 0 &&
+      user.role === 'customer' &&
+      user.notifyNewProducts === true
+  );
+}
+
+export function normalizeAndValidateEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized.length < 5 || normalized.length > 160) return null;
+  if (!NEW_PRODUCT_EMAIL_REGEX.test(normalized)) return null;
+  return normalized;
+}
+
+function resolveProductSection(category?: string): 'cakes' | 'products' {
+  if (category && /cake/i.test(category)) return 'cakes';
+  return 'products';
+}
+
+async function fetchAllEligibleNewProductCustomers(): Promise<UserProfile[]> {
+  const PAGE_SIZE = 250;
+  const seenUids = new Set<string>();
+  const eligible: UserProfile[] = [];
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  while (true) {
+    const q: Query<DocumentData> = lastDoc
+      ? query(
+          collection(db, 'users'),
+          orderBy(documentId()),
+          startAfter(lastDoc),
+          limit(PAGE_SIZE)
+        )
+      : query(collection(db, 'users'), orderBy(documentId()), limit(PAGE_SIZE));
+
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    if (snap.empty) break;
+
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data() as Partial<UserProfile>;
+      const candidate: Partial<UserProfile> = {
+        ...data,
+        uid: typeof data.uid === 'string' && data.uid.trim() ? data.uid : docSnap.id,
+      };
+      if (!isEligibleForNewProductAlert(candidate)) continue;
+      if (seenUids.has(candidate.uid)) continue;
+      seenUids.add(candidate.uid);
+      eligible.push(candidate);
+    }
+
+    if (snap.size < PAGE_SIZE) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
+  }
+
+  return eligible;
+}
+
+async function fetchExistingNewProductNotifUids(productId: string): Promise<Set<string>> {
+  const PAGE_SIZE = 400;
+  const existingUids = new Set<string>();
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  while (true) {
+    const q: Query<DocumentData> = lastDoc
+      ? query(
+          collection(db, 'notifications'),
+          where('productId', '==', productId),
+          startAfter(lastDoc),
+          limit(PAGE_SIZE)
+        )
+      : query(
+          collection(db, 'notifications'),
+          where('productId', '==', productId),
+          limit(PAGE_SIZE)
+        );
+
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    if (snap.empty) break;
+
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data();
+      if (data.type === 'new_product' && data.recipientUid) {
+        existingUids.add(String(data.recipientUid));
+      }
+    }
+
+    if (snap.size < PAGE_SIZE) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
+  }
+
+  return existingUids;
+}
+
 export async function saveProductAndNotify(
   ownerUid: string,
   payload: Omit<Product, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
   existingId?: string,
   wasPreviouslyPublished = false
-): Promise<{ productId: string; notifiedCount: number }> {
+): Promise<{
+  productId: string;
+  notifiedCount: number;
+  broadcastResult?: NewProductBroadcastResult;
+}> {
   const productId = existingId ?? makeSafeId('cp_prod');
   const ref = doc(db, 'products', productId);
 
@@ -366,18 +488,23 @@ export async function saveProductAndNotify(
       });
     }
 
-    let notifiedCount = 0;
+    let broadcastResult: NewProductBroadcastResult | undefined;
     const shouldBroadcast = payload.isPublished && (!existingId || !wasPreviouslyPublished);
     if (shouldBroadcast) {
-      notifiedCount = await broadcastNewProductNotification(
+      broadcastResult = await broadcastNewProductNotification(
         ownerUid,
         productId,
         payload.name.trim(),
         payload.imageUrl.trim(),
-        Number(payload.price)
+        Number(payload.price),
+        payload.category
       );
     }
-    return { productId, notifiedCount };
+    return {
+      productId,
+      notifiedCount: broadcastResult?.notifiedCount ?? 0,
+      broadcastResult,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `products/${productId}`);
   }
@@ -388,37 +515,76 @@ export async function broadcastNewProductNotification(
   productId: string,
   productName: string,
   productImage: string,
-  productPrice: number
-): Promise<number> {
+  productPrice: number,
+  productCategory?: string
+): Promise<NewProductBroadcastResult> {
   const broadcastRef = doc(db, 'productBroadcasts', productId);
+  const safeName = productName.trim().slice(0, 140);
+  const safeImage = productImage.trim().slice(0, 500);
+  const safePrice = Number(productPrice);
+
+  let claimed = false;
   try {
-    const existingBroadcast = await getDoc(broadcastRef);
-    if (existingBroadcast.exists()) {
-      return existingBroadcast.data().recipientCount ?? 0;
-    }
-
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const targets = usersSnap.docs
-      .map((d) => d.data() as UserProfile)
-      .filter((u) => u.notifyNewProducts !== false);
-
-    // Check existing notifications for this product to prevent and count duplicates
-    const existingNotifSnap = await getDocs(
-      query(collection(db, 'notifications'), where('productId', '==', productId), limit(500))
-    );
-    const existingKeys = new Set<string>();
-    existingNotifSnap.docs.forEach((d) => {
-      const data = d.data();
-      if (data.type === 'new_product' && data.recipientUid) {
-        existingKeys.add(String(data.recipientUid));
+    // Atomically claim this productId so edits, retries, or rapid double-clicks never re-send alerts.
+    const claimResult = await runTransaction(db, async (tx) => {
+      const existing = await tx.get(broadcastRef);
+      if (existing.exists()) {
+        const data = existing.data();
+        return {
+          claimed: false as const,
+          notifiedCount: Number(data.recipientCount ?? 0),
+          emailStatus: data.emailStatus as BroadcastEmailStatus | undefined,
+          emailSentCount: Number(data.emailSentCount ?? 0),
+          emailFailedCount: Number(data.emailFailedCount ?? 0),
+          emailSkippedInvalidCount: Number(data.emailSkippedInvalidCount ?? 0),
+          emailMessage: typeof data.emailMessage === 'string' ? data.emailMessage : undefined,
+        };
       }
+      tx.set(broadcastRef, {
+        productId,
+        productName: safeName,
+        productImage: safeImage,
+        productPrice: safePrice,
+        kind: 'product',
+        eligibleCount: 0,
+        skippedDuplicates: 0,
+        recipientCount: 0,
+        sentBy: ownerUid,
+        status: 'partial',
+        emailStatus: 'pending',
+        emailProvider: 'resend',
+        emailEligibleCount: 0,
+        emailSentCount: 0,
+        emailFailedCount: 0,
+        emailSkippedInvalidCount: 0,
+        sentAt: serverTimestamp(),
+      });
+      return { claimed: true as const };
     });
 
+    if (!claimResult.claimed) {
+      return {
+        notifiedCount: claimResult.notifiedCount,
+        alreadyBroadcast: true,
+        emailStatus: claimResult.emailStatus,
+        emailSentCount: claimResult.emailSentCount,
+        emailFailedCount: claimResult.emailFailedCount,
+        emailSkippedInvalidCount: claimResult.emailSkippedInvalidCount,
+        emailMessage: claimResult.emailMessage,
+      };
+    }
+    claimed = true;
+
+    // 1. Fetch ALL eligible customers across Firestore with safe pagination (strict opt-in customer-only filter).
+    const targets = await fetchAllEligibleNewProductCustomers();
+
+    // 2. Deduplicate in-app notifications against any existing records for this product (paginated).
+    const existingKeys = await fetchExistingNewProductNotifUids(productId);
     const eligibleCount = targets.length;
     const toCreate = targets.filter((u) => !existingKeys.has(u.uid));
     const skippedDuplicates = eligibleCount - toCreate.length;
 
-    let sent = 0;
+    let sentInApp = 0;
     for (let i = 0; i < toCreate.length; i += 400) {
       const chunk = toCreate.slice(i, i + 400);
       const batch = writeBatch(db);
@@ -427,38 +593,182 @@ export async function broadcastNewProductNotification(
         const notifRef = doc(db, 'notifications', dedupeKey);
         batch.set(notifRef, {
           recipientUid: user.uid,
-          recipientRole: user.role === 'owner' ? 'owner' : isKitchenRole(user.role) ? 'kitchen_staff' : 'customer',
+          recipientRole: 'customer',
           type: 'new_product' as NotificationType,
-          title: `New at Cake+: ${productName}`.slice(0, 160),
-          message: `Just added to Cake Plus for ${formatCurrency(productPrice)}. Tap to view details and order.`.slice(0, 500),
+          title: `New at Cake+: ${safeName}`.slice(0, 160),
+          message: `Just added to Cake Plus for ${formatCurrency(safePrice)}. Tap to view details and order.`.slice(0, 500),
           productId,
-          productName: productName.slice(0, 140),
-          productImage: productImage.slice(0, 500),
-          productPrice: Number(productPrice),
+          productName: safeName,
+          productImage: safeImage,
+          productPrice: safePrice,
           isRead: false,
           dedupeKey,
           createdAt: serverTimestamp(),
         });
-        sent += 1;
+        sentInApp += 1;
       }
       await batch.commit();
     }
 
-    await setDoc(broadcastRef, {
-      productId,
-      productName: productName.slice(0, 140),
-      productImage: productImage.slice(0, 500),
-      productPrice: Number(productPrice),
-      kind: 'product',
+    // 3. Validate and deduplicate email addresses for eligible opted-in customers.
+    const seenEmails = new Set<string>();
+    const validEmailRecipients: Array<{ email: string; name: string }> = [];
+    let emailSkippedInvalidCount = 0;
+
+    for (const user of targets) {
+      const validEmail = normalizeAndValidateEmail(user.email);
+      if (!validEmail) {
+        emailSkippedInvalidCount += 1;
+        continue;
+      }
+      if (seenEmails.has(validEmail)) {
+        continue;
+      }
+      seenEmails.add(validEmail);
+      validEmailRecipients.push({
+        email: validEmail,
+        name: (user.name || '').trim().slice(0, 80) || 'Valued Customer',
+      });
+    }
+
+    // 4. Send real emails via owner-authenticated server route (Resend); never simulate success.
+    let emailStatus: BroadcastEmailStatus = 'no_recipients';
+    let emailSentCount = 0;
+    let emailFailedCount = 0;
+    let emailMessage = '';
+
+    if (validEmailRecipients.length === 0) {
+      emailStatus = 'no_recipients';
+      emailMessage =
+        emailSkippedInvalidCount > 0
+          ? `No valid emails found (${emailSkippedInvalidCount} missing or invalid address(es) skipped).`
+          : 'No opted-in customers matched for email alerts.';
+    } else {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+      if (!idToken) {
+        emailStatus = 'failed';
+        emailFailedCount = validEmailRecipients.length;
+        emailMessage = 'Owner session token unavailable; email delivery could not be started.';
+      } else {
+        const productSection = resolveProductSection(productCategory);
+        let serverConfigured = true;
+        let lastServerMsg = '';
+
+        for (let i = 0; i < validEmailRecipients.length; i += 50) {
+          const batchRecipients = validEmailRecipients.slice(i, i + 50);
+          try {
+            const resp = await fetch('/api/products/send-new-product-emails', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                productId,
+                productName: safeName,
+                productImage: safeImage,
+                productPrice: safePrice,
+                productSection,
+                recipients: batchRecipients,
+              }),
+            });
+
+            const data = (await resp.json().catch(() => ({}))) as {
+              configured?: boolean;
+              sentCount?: number;
+              failedCount?: number;
+              skippedInvalidCount?: number;
+              message?: string;
+              error?: string;
+            };
+
+            if (!resp.ok) {
+              emailFailedCount += batchRecipients.length;
+              lastServerMsg =
+                typeof data.error === 'string' && data.error.trim()
+                  ? data.error.trim()
+                  : `Email endpoint returned HTTP ${resp.status}.`;
+              continue;
+            }
+
+            if (data.configured === false) {
+              serverConfigured = false;
+              lastServerMsg =
+                typeof data.message === 'string' && data.message.trim()
+                  ? data.message.trim()
+                  : 'Email delivery is disabled: RESEND_API_KEY and/or EMAIL_FROM is not configured.';
+              break;
+            }
+
+            emailSentCount += Number(data.sentCount ?? 0);
+            emailFailedCount += Number(data.failedCount ?? 0);
+            emailSkippedInvalidCount += Number(data.skippedInvalidCount ?? 0);
+            if (typeof data.message === 'string' && data.message.trim()) {
+              lastServerMsg = data.message.trim();
+            }
+          } catch {
+            emailFailedCount += batchRecipients.length;
+            lastServerMsg = 'Network error while calling email delivery service.';
+          }
+        }
+
+        if (!serverConfigured) {
+          emailStatus = 'not_configured';
+          emailSentCount = 0;
+          emailFailedCount = 0;
+          emailMessage = lastServerMsg;
+        } else if (emailSentCount > 0 && emailFailedCount === 0) {
+          emailStatus = 'sent';
+          emailMessage = lastServerMsg || `Accepted by Resend for ${emailSentCount} recipient(s).`;
+        } else if (emailSentCount > 0 && emailFailedCount > 0) {
+          emailStatus = 'partial';
+          emailMessage =
+            lastServerMsg ||
+            `Accepted by Resend for ${emailSentCount}; failed for ${emailFailedCount}.`;
+        } else if (emailFailedCount > 0) {
+          emailStatus = 'failed';
+          emailMessage = lastServerMsg || `Email delivery failed for ${emailFailedCount} recipient(s).`;
+        } else {
+          emailStatus = 'no_recipients';
+          emailMessage = lastServerMsg || 'No emails were dispatched.';
+        }
+      }
+    }
+
+    await updateDoc(broadcastRef, {
       eligibleCount,
       skippedDuplicates,
-      recipientCount: sent,
-      sentBy: ownerUid,
+      recipientCount: sentInApp,
       status: 'sent',
       sentAt: serverTimestamp(),
+      emailStatus,
+      emailProvider: 'resend',
+      emailEligibleCount: validEmailRecipients.length,
+      emailSentCount,
+      emailFailedCount,
+      emailSkippedInvalidCount,
+      emailMessage: emailMessage.slice(0, 400),
+      emailAttemptedAt: serverTimestamp(),
     });
-    return sent;
+
+    return {
+      notifiedCount: sentInApp,
+      alreadyBroadcast: false,
+      emailStatus,
+      emailSentCount,
+      emailFailedCount,
+      emailSkippedInvalidCount,
+      emailMessage: emailMessage.slice(0, 400),
+    };
   } catch (err) {
+    if (claimed) {
+      await updateDoc(broadcastRef, {
+        status: 'partial',
+        emailStatus: 'failed',
+        emailMessage: 'Broadcast interrupted before completing delivery tracking.',
+        emailAttemptedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
     handleFirestoreError(err, OperationType.WRITE, `productBroadcasts/${productId}`);
   }
 }
@@ -497,6 +807,12 @@ export async function saveKitchenStaffMember(
       linkedUid: (payload.linkedUid ?? '').trim().slice(0, 128),
       updatedAt: serverTimestamp(),
     };
+    if (payload.jobRole !== undefined) {
+      baseFields.jobRole = payload.jobRole.trim().slice(0, 100);
+    }
+    if (payload.accountStatus !== undefined) {
+      baseFields.accountStatus = payload.accountStatus;
+    }
     if (payload.sessionValidAfter !== undefined) {
       baseFields.sessionValidAfter = payload.sessionValidAfter;
     }

@@ -417,7 +417,10 @@ service cloud.firestore {
           'productId', 'productName', 'productImage', 'productPrice',
           'kind', 'audience', 'message', 'campaignId',
           'eligibleCount', 'skippedDuplicates',
-          'recipientCount', 'sentBy', 'status', 'sentAt'
+          'recipientCount', 'sentBy', 'status', 'sentAt',
+          'emailStatus', 'emailProvider', 'emailEligibleCount',
+          'emailSentCount', 'emailFailedCount', 'emailSkippedInvalidCount',
+          'emailMessage', 'emailAttemptedAt'
         ]) &&
         data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
         data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140 &&
@@ -432,7 +435,15 @@ service cloud.firestore {
         data.recipientCount is number && data.recipientCount >= 0 && data.recipientCount <= 100000 &&
         data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 128 &&
         data.status in ['sent', 'partial'] &&
-        data.sentAt is timestamp;
+        data.sentAt is timestamp &&
+        (!('emailStatus' in data) || data.emailStatus in ['pending', 'not_configured', 'no_recipients', 'sent', 'partial', 'failed']) &&
+        isOptionalString(data, 'emailProvider', 40) &&
+        isOptionalNumber(data, 'emailEligibleCount', 0, 100000) &&
+        isOptionalNumber(data, 'emailSentCount', 0, 100000) &&
+        isOptionalNumber(data, 'emailFailedCount', 0, 100000) &&
+        isOptionalNumber(data, 'emailSkippedInvalidCount', 0, 100000) &&
+        isOptionalString(data, 'emailMessage', 400) &&
+        (!('emailAttemptedAt' in data) || data.emailAttemptedAt is timestamp);
     }
 
     function isValidBroadcastCampaign(data) {
@@ -511,6 +522,46 @@ service cloud.firestore {
         isOptionalString(data, 'deliveryAddress', 400) &&
         isValidBranchValue(data.branch) &&
         isOptionalString(data, 'additionalInstructions', 800) &&
+        data.status in ['new', 'reviewing', 'quoted', 'accepted', 'rejected', 'converted'] &&
+        isOptionalNumber(data, 'quotedPrice', 0, 500000) &&
+        isOptionalString(data, 'quotationNote', 600) &&
+        isOptionalString(data, 'convertedOrderId', 128) &&
+        isOptionalString(data, 'convertedOrderNumber', 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmailAddress(val) {
+      return val is string &&
+        val.size() >= 5 &&
+        val.size() <= 160 &&
+        val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidCustomCakeEnquiry(data) {
+      return data.keys().hasAll([
+          'enquiryNumber', 'customerId', 'customerName', 'contactEmail',
+          'contactPhone', 'isGuest', 'customCake', 'fulfillmentType',
+          'deliveryDate', 'deliveryTime', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enquiryNumber', 'customerId', 'customerName', 'contactEmail',
+          'contactPhone', 'isGuest', 'customCake', 'fulfillmentType',
+          'deliveryAddress', 'deliveryDate', 'deliveryTime', 'status',
+          'quotedPrice', 'quotationNote', 'convertedOrderId',
+          'convertedOrderNumber', 'createdAt', 'updatedAt'
+        ]) &&
+        data.enquiryNumber is string && data.enquiryNumber.size() >= 2 && data.enquiryNumber.size() <= 32 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+        isValidEmailAddress(data.contactEmail) &&
+        data.contactPhone is string && data.contactPhone.size() >= 7 && data.contactPhone.size() <= 32 &&
+        data.isGuest is bool &&
+        data.customCake is map && data.customCake.keys().size() <= 26 &&
+        data.fulfillmentType in ['pickup', 'delivery'] &&
+        isOptionalString(data, 'deliveryAddress', 400) &&
+        data.deliveryDate is string && data.deliveryDate.size() >= 8 && data.deliveryDate.size() <= 20 &&
+        data.deliveryTime is string && data.deliveryTime.size() >= 1 && data.deliveryTime.size() <= 20 &&
         data.status in ['new', 'reviewing', 'quoted', 'accepted', 'rejected', 'converted'] &&
         isOptionalNumber(data, 'quotedPrice', 0, 500000) &&
         isOptionalString(data, 'quotationNote', 600) &&
@@ -1135,11 +1186,21 @@ service cloud.firestore {
       allow list: if false;
 
       allow create: if isValidId(imageId) &&
-        isVerifiedUser() &&
         isValidProductImage(incoming()) &&
-        incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
-        (incoming().kind in ['custom_cake', 'bulk_enquiry'] || isOwner());
+        (
+          (
+            isVerifiedUser() &&
+            incoming().ownerId == request.auth.uid &&
+            (incoming().kind in ['custom_cake', 'bulk_enquiry'] || isOwner())
+          ) ||
+          (
+            !isSignedIn() &&
+            incoming().ownerId == 'guest' &&
+            incoming().kind in ['custom_cake', 'bulk_enquiry'] &&
+            incoming().dataUrl.matches('^data:image/(jpeg|png|webp);base64,.*')
+          )
+        );
 
       allow delete: if isValidId(imageId) && isVerifiedUser() && (
         isOwner() || existing().ownerId == request.auth.uid
@@ -1224,7 +1285,11 @@ service cloud.firestore {
         isValidBroadcast(incoming()) &&
         incoming().productId == existing().productId &&
         incoming().sentBy == existing().sentBy &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['recipientCount', 'status', 'sentAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'eligibleCount', 'skippedDuplicates', 'recipientCount', 'status', 'sentAt',
+          'emailStatus', 'emailProvider', 'emailEligibleCount', 'emailSentCount',
+          'emailFailedCount', 'emailSkippedInvalidCount', 'emailMessage', 'emailAttemptedAt'
+        ]);
 
       allow delete: if isValidId(productId) && isOwner();
     }
@@ -1278,15 +1343,28 @@ service cloud.firestore {
       );
 
       allow create: if isValidId(enquiryId) &&
-        isVerifiedUser() &&
         isValidBulkEnquiry(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isOwner() || (
-            incoming().customerId == request.auth.uid &&
+          (
+            isVerifiedUser() && (
+              isOwner() || (
+                incoming().customerId == request.auth.uid &&
+                incoming().status == 'new' &&
+                !('convertedOrderId' in incoming())
+              )
+            )
+          ) ||
+          (
+            !isSignedIn() &&
+            incoming().customerId == 'guest' &&
             incoming().status == 'new' &&
-            !('convertedOrderId' in incoming())
+            !('quotedPrice' in incoming()) &&
+            !('quotationNote' in incoming()) &&
+            !('convertedOrderId' in incoming()) &&
+            isValidEmailAddress(incoming().contactEmail) &&
+            incoming().contactPhone.size() >= 7
           )
         );
 
@@ -1295,6 +1373,54 @@ service cloud.firestore {
         isValidBulkEnquiry(incoming()) &&
         incoming().customerId == existing().customerId &&
         incoming().enquiryNumber == existing().enquiryNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(enquiryId) && isOwner();
+    }
+
+    match /customCakeEnquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isVerifiedUser() && (
+        isOwner() || existing().customerId == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isOwner() || resource.data.customerId == request.auth.uid
+      );
+
+      allow create: if isValidId(enquiryId) &&
+        isValidCustomCakeEnquiry(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isVerifiedUser() && (
+              isOwner() || (
+                incoming().customerId == request.auth.uid &&
+                incoming().isGuest == false &&
+                incoming().status == 'new' &&
+                !('quotedPrice' in incoming()) &&
+                !('quotationNote' in incoming()) &&
+                !('convertedOrderId' in incoming())
+              )
+            )
+          ) ||
+          (
+            !isSignedIn() &&
+            incoming().customerId == 'guest' &&
+            incoming().isGuest == true &&
+            incoming().status == 'new' &&
+            !('quotedPrice' in incoming()) &&
+            !('quotationNote' in incoming()) &&
+            !('convertedOrderId' in incoming())
+          )
+        );
+
+      allow update: if isValidId(enquiryId) &&
+        isOwner() &&
+        isValidCustomCakeEnquiry(incoming()) &&
+        incoming().customerId == existing().customerId &&
+        incoming().enquiryNumber == existing().enquiryNumber &&
+        incoming().isGuest == existing().isGuest &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
 

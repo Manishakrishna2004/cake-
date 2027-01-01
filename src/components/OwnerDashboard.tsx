@@ -87,6 +87,7 @@ import {
 import {
   fetchAllBulkEnquiries,
   fetchAllCampaigns,
+  fetchAllCustomCakeEnquiries,
 } from '../lib/broadcastService';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
@@ -100,6 +101,7 @@ import {
   type BroadcastAudience,
   type BroadcastCampaign,
   type BulkEnquiry,
+  type CustomCakeEnquiry,
   type CustomCakeOptionsConfig,
   type CustomerCrmRecord,
   type EmployeeHistoryRecord,
@@ -182,6 +184,7 @@ export function OwnerDashboard({
   const [addressesMap, setAddressesMap] = useState<Record<string, Address[]>>({});
   const [campaigns, setCampaigns] = useState<BroadcastCampaign[]>([]);
   const [bulkEnquiries, setBulkEnquiries] = useState<BulkEnquiry[]>([]);
+  const [customCakeEnquiries, setCustomCakeEnquiries] = useState<CustomCakeEnquiry[]>([]);
   const [reportsSubView, setReportsSubView] = useState<'broadcasts' | 'reports'>('broadcasts');
   const [broadcastSection, setBroadcastSection] = useState<BroadcastSection>('new_products');
   const [broadcastAudience, setBroadcastAudience] = useState<BroadcastAudience>('all_customers');
@@ -312,7 +315,7 @@ export function OwnerDashboard({
   const [salesRange, setSalesRange] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
 
   const refreshOwnerMeta = async () => {
-    const [u, b, h, logs, crm, campList, enqList, reportsSnap] = await Promise.all([
+    const [u, b, h, logs, crm, campList, enqList, customEnqList, reportsSnap] = await Promise.all([
       fetchAllUsers().catch((err) => {
         console.error('Failed to fetch users:', err);
         return [] as UserProfile[];
@@ -323,6 +326,7 @@ export function OwnerDashboard({
       fetchAllCustomerCrmRecords().catch(() => ({} as Record<string, CustomerCrmRecord>)),
       fetchAllCampaigns().catch(() => [] as BroadcastCampaign[]),
       fetchAllBulkEnquiries().catch(() => [] as BulkEnquiry[]),
+      fetchAllCustomCakeEnquiries().catch(() => [] as CustomCakeEnquiry[]),
       getDocs(query(collection(db, 'kitchenReports'), orderBy('createdAt', 'desc'))).catch(() => null),
     ]);
     setUsers(u);
@@ -332,6 +336,7 @@ export function OwnerDashboard({
     setCrmMap(crm);
     setCampaigns(campList);
     setBulkEnquiries(enqList);
+    setCustomCakeEnquiries(customEnqList);
     if (reportsSnap) {
       setKitchenReports(
         reportsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as KitchenReport)
@@ -658,8 +663,23 @@ export function OwnerDashboard({
 
       setShowProductForm(false);
       await refreshOwnerMeta();
-      if (result.notifiedCount > 0) {
-        onToast(`Published "${pName}" and notified ${result.notifiedCount} registered customer(s).`);
+      const br = result.broadcastResult;
+      if (br && !br.alreadyBroadcast) {
+        const emailSuffix =
+          br.emailStatus === 'sent'
+            ? ` Email accepted for ${br.emailSentCount} recipient(s).`
+            : br.emailStatus === 'partial'
+              ? ` Email accepted for ${br.emailSentCount}, failed for ${br.emailFailedCount}.`
+              : br.emailStatus === 'not_configured'
+                ? ' Email disabled (RESEND_API_KEY / EMAIL_FROM not configured).'
+                : br.emailStatus === 'failed'
+                  ? ' Email delivery failed (check Broadcast History).'
+                  : br.emailStatus === 'no_recipients'
+                    ? ' No valid customer emails to send.'
+                    : '';
+        onToast(
+          `Published "${pName}" — ${br.notifiedCount} in-app alert(s) created.${emailSuffix}`
+        );
       } else {
         onToast(`Saved "${pName}".`);
       }
@@ -786,10 +806,17 @@ export function OwnerDashboard({
             jobRole: sJobRole.trim(),
           });
         }
+        const emailChanged =
+          (editingStaff.email || editingStaff.slotEmail || '').trim().toLowerCase() !==
+          normalizedEmail;
         resetStaffForm();
         setShowStaffForm(false);
         await refreshOwnerMeta();
-        onToast(`Updated staff details for ${sName.trim()}.`);
+        onToast(
+          emailChanged && getResolvedStaffAccountStatus(editingStaff) === 'Pending Invitation'
+            ? `Updated email for ${sName.trim()}. Click "Resend Invitation" to generate a link for ${normalizedEmail}.`
+            : `Updated staff details for ${sName.trim()}.`
+        );
         return;
       }
 
@@ -1139,9 +1166,12 @@ export function OwnerDashboard({
         )
       : [];
 
+  const showAlertsButton = isDashboardSection;
+  const showNewProductButton = isDashboardSection || isCatalogSection;
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-14 lg:pt-16 pb-10 scroll-mt-[120px]">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 scroll-mt-[120px]">
         <div>
           <p className="text-xs font-semibold tracking-wider uppercase text-[#E34F4D] mb-1">
             Cake Plus Owner Dashboard
@@ -1150,22 +1180,28 @@ export function OwnerDashboard({
             Bakery Management
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleCheckReminders}
-            className="px-3.5 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] text-[#303030] rounded-xl hover:border-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <BellRing className="w-3.5 h-3.5 text-[#E34F4D]" />
-            Check 2-Day Alerts
-          </button>
-          <button
-            onClick={openNewProductForm}
-            className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl hover:bg-[#c93e3c] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            New Product
-          </button>
-        </div>
+        {(showAlertsButton || showNewProductButton) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {showAlertsButton && (
+              <button
+                onClick={handleCheckReminders}
+                className="px-3.5 py-2 text-xs font-semibold bg-white border border-[#F4C4CF] text-[#303030] rounded-xl hover:border-[#E34F4D] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <BellRing className="w-3.5 h-3.5 text-[#E34F4D]" />
+                Check 2-Day Alerts
+              </button>
+            )}
+            {showNewProductButton && (
+              <button
+                onClick={openNewProductForm}
+                className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl hover:bg-[#c93e3c] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Product
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {visibleSubTabs.length > 0 && (
@@ -1498,7 +1534,7 @@ export function OwnerDashboard({
               <h2 className="font-display text-2xl text-[#303030]">
                 Branch Staff Management
               </h2>
-              <p className="text-xs text-[#4A4A4A]">
+              <p className="text-[14px] text-[#4A4A4A] leading-relaxed">
                 Invite Kitchen Staff by personal email. Staff privately create their own passwords
                 via a single-use activation link—the Owner never sets or sees passwords.
               </p>
@@ -1507,7 +1543,7 @@ export function OwnerDashboard({
               <button
                 type="button"
                 onClick={() => setStaffSubTab('active')}
-                className={`px-3.5 py-2 text-xs font-semibold rounded-xl cursor-pointer ${
+                className={`px-3.5 py-2 text-[14px] font-semibold rounded-xl cursor-pointer ${
                   staffSubTab === 'active'
                     ? 'bg-[#303030] text-white'
                     : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
@@ -1518,7 +1554,7 @@ export function OwnerDashboard({
               <button
                 type="button"
                 onClick={() => setStaffSubTab('reports')}
-                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-2 text-[14px] font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
                   staffSubTab === 'reports'
                     ? 'bg-[#303030] text-white'
                     : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
@@ -1530,7 +1566,7 @@ export function OwnerDashboard({
               <button
                 type="button"
                 onClick={() => setStaffSubTab('history')}
-                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-2 text-[14px] font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer ${
                   staffSubTab === 'history'
                     ? 'bg-[#303030] text-white'
                     : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
@@ -1546,7 +1582,7 @@ export function OwnerDashboard({
                   setStaffSubTab('active');
                   setShowStaffForm((p) => !p);
                 }}
-                className="px-4 py-2 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 text-[14px] font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Kitchen Staff
@@ -1558,15 +1594,15 @@ export function OwnerDashboard({
             <div className="bg-[#FFF7F8] border border-[#F4C4CF] rounded-2xl p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#E34F4D]">
+                  <p className="text-[14px] font-bold uppercase tracking-wider text-[#E34F4D]">
                     {inviteBanner.result.emailSent
                       ? 'Invitation Email Sent'
                       : 'Single-Use Activation Link Ready'}
                   </p>
-                  <p className="text-sm font-semibold text-[#303030]">
+                  <p className="text-[16px] font-semibold text-[#303030]">
                     {inviteBanner.staffName} ({inviteBanner.branchLabel}) · {inviteBanner.email}
                   </p>
-                  <p className="text-xs text-[#4A4A4A]">
+                  <p className="text-[14px] text-[#4A4A4A]">
                     {inviteBanner.result.emailSent
                       ? 'A 72-hour single-use activation link has been emailed to this staff member.'
                       : inviteBanner.result.emailWarning ||
@@ -1582,21 +1618,57 @@ export function OwnerDashboard({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+              {inviteBanner.result.isPrivatePreviewUrl && (
+                <div className="p-3 rounded-xl bg-[#FFFBEB] border border-[#F59E0B] text-[14px] text-[#92400E] leading-relaxed flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+                  <span>
+                    <strong>Heads up — Private Preview URL:</strong>{' '}
+                    {inviteBanner.result.publicUrlWarning ||
+                      'This link uses a private development URL that only your AI Studio session can open. Publish the app first (or set PUBLIC_APP_URL) before sending this link to staff on another device.'}
+                  </span>
+                </div>
+              )}
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   readOnly
                   value={inviteBanner.result.activationUrl}
                   aria-label="Staff activation URL"
-                  className="flex-1 px-3 py-2 text-xs font-mono bg-white border border-[#F4C4CF] rounded-xl text-[#303030]"
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 px-3 py-2 text-[14px] font-mono bg-white border border-[#F4C4CF] rounded-xl text-[#303030]"
                 />
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(inviteBanner.result.activationUrl);
-                    onToast('Copied single-use activation link to clipboard.');
+                    const url = inviteBanner.result.activationUrl;
+                    const fallbackCopy = () => {
+                      const ta = document.createElement('textarea');
+                      ta.value = url;
+                      ta.setAttribute('readonly', '');
+                      ta.style.position = 'fixed';
+                      ta.style.opacity = '0';
+                      document.body.appendChild(ta);
+                      ta.select();
+                      try {
+                        document.execCommand('copy');
+                      } finally {
+                        document.body.removeChild(ta);
+                      }
+                    };
+                    if (navigator.clipboard?.writeText) {
+                      navigator.clipboard
+                        .writeText(url)
+                        .then(() => onToast('Copied single-use activation link to clipboard.'))
+                        .catch(() => {
+                          fallbackCopy();
+                          onToast('Copied single-use activation link to clipboard.');
+                        });
+                    } else {
+                      fallbackCopy();
+                      onToast('Copied single-use activation link to clipboard.');
+                    }
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#303030] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  className="px-4 py-2 rounded-xl bg-[#303030] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   Copy Link
@@ -1610,7 +1682,7 @@ export function OwnerDashboard({
           ) : staffSubTab === 'reports' ? (
             <div className="space-y-4">
               {kitchenReports.length === 0 ? (
-                <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-sm text-[#4A4A4A]">
+                <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-[16px] text-[#4A4A4A]">
                   No kitchen issue or shortage reports have been submitted yet.
                 </div>
               ) : (
@@ -1623,11 +1695,11 @@ export function OwnerDashboard({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase bg-[#FFF7F8] border border-[#F4C4CF] text-[#E34F4D]">
+                            <span className="px-2 py-0.5 rounded-lg text-[12px] font-bold uppercase bg-[#FFF7F8] border border-[#F4C4CF] text-[#E34F4D]">
                               {report.reportType}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
+                              className={`px-2 py-0.5 rounded-lg text-[12px] font-bold uppercase ${
                                 report.severity === 'high'
                                   ? 'bg-[#FEF2F2] text-[#B91C1C]'
                                   : report.severity === 'medium'
@@ -1637,18 +1709,18 @@ export function OwnerDashboard({
                             >
                               {report.severity}
                             </span>
-                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[#F3F4F6] text-[#303030]">
+                            <span className="px-2 py-0.5 rounded-lg text-[12px] font-semibold bg-[#F3F4F6] text-[#303030]">
                               {getBranchLabel(report.branch)}
                             </span>
                           </div>
-                          <h3 className="font-semibold text-sm text-[#303030]">{report.title}</h3>
-                          <p className="text-[11px] text-[#6E6E6E]">
+                          <h3 className="font-semibold text-[16px] text-[#303030]">{report.title}</h3>
+                          <p className="text-[13px] text-[#6E6E6E]">
                             Reported by {report.reportedByName} ({report.reportedByEmail})
                             {report.orderNumber ? ` · Order ${report.orderNumber}` : ''}
                           </p>
                         </div>
                         <span
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase shrink-0 ${
+                          className={`px-2.5 py-1 rounded-lg text-[12px] font-bold uppercase shrink-0 ${
                             report.status === 'resolved'
                               ? 'bg-[#F0FDF4] text-[#166534]'
                               : report.status === 'in_review'
@@ -1659,9 +1731,9 @@ export function OwnerDashboard({
                           {report.status.replace('_', ' ')}
                         </span>
                       </div>
-                      <p className="text-xs text-[#4A4A4A] leading-relaxed">{report.description}</p>
+                      <p className="text-[14px] text-[#4A4A4A] leading-relaxed">{report.description}</p>
                       {report.itemName && (
-                        <p className="text-[11px] text-[#303030]">
+                        <p className="text-[13px] text-[#303030]">
                           <strong>Item:</strong> {report.itemName}
                         </p>
                       )}
@@ -1676,20 +1748,20 @@ export function OwnerDashboard({
                             }))
                           }
                           placeholder="Optional owner response note..."
-                          className="w-full px-3 py-1.5 text-xs border border-[#F4C4CF] rounded-xl"
+                          className="w-full px-3 py-1.5 text-[14px] border border-[#F4C4CF] rounded-xl"
                         />
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
                             onClick={() => void handleUpdateReportStatus(report, 'in_review')}
-                            className="px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-[11px] font-semibold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-[13px] font-semibold cursor-pointer"
                           >
                             Mark In Review
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleUpdateReportStatus(report, 'resolved')}
-                            className="px-3 py-1.5 rounded-lg bg-[#F0FDF4] text-[#166534] text-[11px] font-semibold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-[#F0FDF4] text-[#166534] text-[13px] font-semibold cursor-pointer"
                           >
                             Mark Resolved
                           </button>
@@ -1713,7 +1785,7 @@ export function OwnerDashboard({
                         ? `Edit Staff Member: ${editingStaff.name}`
                         : 'Invite New Kitchen Staff Member'}
                     </h3>
-                    <p className="text-xs text-[#4A4A4A]">
+                    <p className="text-[14px] text-[#4A4A4A] leading-relaxed">
                       {editingStaff
                         ? 'Update branch, contact details, job role, skills, capacity, or shift. To replace a departing employee while preserving history, use Replace Staff.'
                         : 'No password is entered here. Sending an invitation generates a single-use expiring link so the staff member creates their own private password during activation.'}
@@ -1721,14 +1793,14 @@ export function OwnerDashboard({
                   </div>
 
                   {sError && (
-                    <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+                    <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[14px] text-[#991B1B]">
                       {sError}
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Full Name *
                       </label>
                       <input
@@ -1737,11 +1809,11 @@ export function OwnerDashboard({
                         value={sName}
                         onChange={(e) => setSName(e.target.value)}
                         placeholder="Full Name"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Personal Email Address *
                       </label>
                       <input
@@ -1751,16 +1823,16 @@ export function OwnerDashboard({
                         value={sEmail}
                         onChange={(e) => setSEmail(e.target.value)}
                         placeholder="Personal Email Address"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl disabled:opacity-60"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl disabled:opacity-60"
                       />
                       {matchedCustomerForEmail && (
-                        <p className="mt-1.5 text-[11px] leading-snug text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-1.5">
+                        <p className="mt-1.5 text-[13px] leading-snug text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-2.5 py-1.5">
                           Existing Customer account found (<strong>{matchedCustomerForEmail.name}</strong>). Submitting opens a safe conversion preview with zero records deleted.
                         </p>
                       )}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Phone Number *
                       </label>
                       <input
@@ -1769,17 +1841,17 @@ export function OwnerDashboard({
                         value={sPhone}
                         onChange={(e) => setSPhone(e.target.value)}
                         placeholder="Phone Number"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Branch *
                       </label>
                       <select
                         value={sBranch}
                         onChange={(e) => setSBranch(e.target.value as BakeryBranch)}
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl bg-white"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl bg-white"
                       >
                         {BAKERY_BRANCHES.map((b) => (
                           <option key={b} value={b}>
@@ -1789,7 +1861,7 @@ export function OwnerDashboard({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Job Role / Designation *
                       </label>
                       <input
@@ -1798,11 +1870,11 @@ export function OwnerDashboard({
                         value={sJobRole}
                         onChange={(e) => setSJobRole(e.target.value)}
                         placeholder="e.g., Cake Decorator, Head Baker"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Shift Hours
                       </label>
                       <input
@@ -1810,11 +1882,11 @@ export function OwnerDashboard({
                         value={sShift}
                         onChange={(e) => setSShift(e.target.value)}
                         placeholder="Shift hours"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Skills
                       </label>
                       <input
@@ -1822,11 +1894,11 @@ export function OwnerDashboard({
                         value={sSkills}
                         onChange={(e) => setSSkills(e.target.value)}
                         placeholder="Fresh Cream, Fondant, Photo"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Experience (years)
                       </label>
                       <input
@@ -1836,11 +1908,11 @@ export function OwnerDashboard({
                         value={sExpYears}
                         onChange={(e) => setSExpYears(e.target.value)}
                         placeholder="Experience (years)"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl font-mono"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#4A4A4A] mb-1">
+                      <label className="block text-[13px] font-semibold text-[#4A4A4A] mb-1">
                         Max Active Orders
                       </label>
                       <input
@@ -1850,11 +1922,11 @@ export function OwnerDashboard({
                         value={sMaxCap}
                         onChange={(e) => setSMaxCap(e.target.value)}
                         placeholder="Max active orders"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#F4C4CF] rounded-xl font-mono"
+                        className="w-full px-3.5 py-2.5 text-[16px] border border-[#F4C4CF] rounded-xl font-mono"
                       />
                     </div>
                   </div>
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#303030] cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-[14px] font-medium text-[#303030] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={sTierExp}
@@ -1870,14 +1942,14 @@ export function OwnerDashboard({
                         setShowStaffForm(false);
                         resetStaffForm();
                       }}
-                      className="px-4 py-2.5 text-xs font-semibold border border-[#F4C4CF] rounded-xl cursor-pointer"
+                      className="px-4 py-2.5 text-[14px] font-semibold border border-[#F4C4CF] rounded-xl cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={sSaving}
-                      className="px-5 py-2.5 text-xs font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      className="px-5 py-2.5 text-[14px] font-semibold bg-[#E34F4D] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       {!editingStaff && !matchedCustomerForEmail && <Mail className="w-3.5 h-3.5" />}
                       {sSaving
@@ -1903,7 +1975,7 @@ export function OwnerDashboard({
                     key={b}
                     type="button"
                     onClick={() => setStaffBranchFilter(b)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                    className={`px-3.5 py-2 rounded-xl text-[14px] font-semibold cursor-pointer ${
                       staffBranchFilter === b
                         ? 'bg-[#E34F4D] text-white'
                         : 'bg-white border border-[#F4C4CF] text-[#4A4A4A]'
@@ -1919,7 +1991,7 @@ export function OwnerDashboard({
               </div>
 
               {staff.length === 0 ? (
-                <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-sm text-[#4A4A4A]">
+                <div className="bg-white border border-[#F4C4CF] rounded-2xl p-10 text-center text-[16px] text-[#4A4A4A]">
                   No kitchen staff members added yet. Invite your Nallur, Pooluvapatti, and Sathya
                   Colony East bakers using their personal email addresses.
                 </div>
@@ -1950,27 +2022,29 @@ export function OwnerDashboard({
                       return (
                         <div
                           key={m.id}
-                          className="bg-white border border-[#F4C4CF] rounded-2xl p-5 space-y-3 flex flex-col justify-between"
+                          className="bg-white border border-[#F4C4CF] rounded-2xl p-5 flex flex-col justify-between gap-4 min-w-0"
                         >
-                          <div className="space-y-2">
+                          <div className="space-y-3 min-w-0">
                             <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <h3 className="font-display text-lg text-[#303030]">{m.name}</h3>
-                                <p className="text-[11px] font-medium text-[#E34F4D]">
+                              <div className="min-w-0 space-y-0.5">
+                                <h3 className="font-display text-lg text-[#303030] break-words">
+                                  {m.name}
+                                </h3>
+                                <p className="text-[13px] font-medium text-[#E34F4D]">
                                   {m.jobRole || m.specialty}
                                 </p>
-                                <p className="text-[11px] font-mono text-[#6E6E6E] break-all">
+                                <p className="text-[13px] font-mono text-[#6E6E6E] break-all">
                                   {m.email || m.slotEmail}
                                 </p>
                                 {m.phone && (
-                                  <p className="text-[11px] text-[#4A4A4A]">{m.phone}</p>
+                                  <p className="text-[13px] text-[#4A4A4A]">{m.phone}</p>
                                 )}
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => openEditStaffForm(m)}
-                                  className="text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
+                                  className="p-1.5 text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
                                   aria-label={`Edit ${m.name}`}
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
@@ -1978,7 +2052,7 @@ export function OwnerDashboard({
                                 <button
                                   type="button"
                                   onClick={() => void deleteKitchenStaffMember(m.id)}
-                                  className="text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
+                                  className="p-1.5 text-[#4A4A4A] hover:text-[#E34F4D] cursor-pointer"
                                   aria-label={`Remove ${m.name}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -1986,12 +2060,12 @@ export function OwnerDashboard({
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
-                              <span className="px-2 py-0.5 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030]">
+                            <div className="flex flex-wrap gap-2 text-[12px] font-semibold">
+                              <span className="px-2.5 py-0.5 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[#303030]">
                                 {getBranchLabel(m.branch)}
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-lg border ${
+                                className={`px-2.5 py-0.5 rounded-lg border ${
                                   accountStatus === 'Active'
                                     ? 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]'
                                     : accountStatus === 'Pending Invitation'
@@ -2002,23 +2076,23 @@ export function OwnerDashboard({
                                 {inviteExpired ? 'Invitation Expired' : accountStatus}
                               </span>
                               {m.tierCakeExperience && (
-                                <span className="px-2 py-0.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
+                                <span className="px-2.5 py-0.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
                                   Tier Cakes
                                 </span>
                               )}
                             </div>
 
-                            <p className="text-xs text-[#4A4A4A]">
+                            <p className="text-[14px] text-[#4A4A4A] leading-relaxed">
                               Exp: <strong>{m.experienceYears ?? 0} yr(s)</strong> · Workload:{' '}
                               <strong className={workload >= maxCap ? 'text-[#B91C1C]' : 'text-[#303030]'}>
                                 {workload}/{maxCap}
                               </strong>{' '}
                               active · Completed: <strong>{m.completedOrdersCount ?? 0}</strong>
                             </p>
-                            <p className="text-[11px] text-[#6E6E6E]">{m.shift}</p>
+                            <p className="text-[13px] text-[#6E6E6E]">{m.shift}</p>
                           </div>
 
-                          <div className="space-y-2 pt-3 border-t border-[#FFDBE2]">
+                          <div className="space-y-2.5 pt-4 border-t border-[#FFDBE2]">
                             {matchedPendingCustomer && (
                               <button
                                 type="button"
@@ -2045,9 +2119,9 @@ export function OwnerDashboard({
                                     maxActiveOrders: m.maxActiveOrders ?? 4,
                                   });
                                 }}
-                                className="w-full px-3 py-2 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] text-[11px] font-semibold text-[#92400E] inline-flex items-center justify-center gap-1.5 hover:bg-[#FEF3C7] cursor-pointer"
+                                className="w-full px-3 py-2 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] text-[13px] font-semibold text-[#92400E] inline-flex items-center justify-center gap-1.5 text-center leading-snug hover:bg-[#FEF3C7] cursor-pointer"
                               >
-                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                                 Review &amp; Convert Customer Account
                               </button>
                             )}
@@ -2057,9 +2131,9 @@ export function OwnerDashboard({
                                 type="button"
                                 disabled={resendingStaffId === m.id}
                                 onClick={() => void handleResendInvite(m)}
-                                className="w-full px-3 py-1.5 rounded-lg bg-[#FFF0F3] border border-[#F4C4CF] text-[11px] font-semibold text-[#E34F4D] inline-flex items-center justify-center gap-1.5 hover:border-[#E34F4D] cursor-pointer disabled:opacity-60"
+                                className="w-full px-3 py-2 rounded-lg bg-[#FFF0F3] border border-[#F4C4CF] text-[13px] font-semibold text-[#E34F4D] inline-flex items-center justify-center gap-1.5 text-center leading-snug hover:border-[#E34F4D] cursor-pointer disabled:opacity-60"
                               >
-                                <Mail className="w-3 h-3" />
+                                <Mail className="w-3.5 h-3.5 shrink-0" />
                                 {resendingStaffId === m.id
                                   ? 'Sending...'
                                   : inviteExpired
@@ -2068,23 +2142,23 @@ export function OwnerDashboard({
                               </button>
                             )}
 
-                            <div className="grid grid-cols-2 gap-1.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               {accountStatus === 'Deactivated' ? (
                                 <button
                                   type="button"
                                   onClick={() => void handleToggleAccountStatus(m, 'reactivate')}
-                                  className="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-semibold text-[#166534] inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[13px] font-semibold text-[#166534] inline-flex items-center justify-center gap-1.5 text-center leading-tight cursor-pointer"
                                 >
-                                  <ShieldCheck className="w-3 h-3" />
+                                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                                   Reactivate
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => void handleToggleAccountStatus(m, 'deactivate')}
-                                  className="px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[11px] font-semibold text-[#B91C1C] inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-2 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[13px] font-semibold text-[#B91C1C] inline-flex items-center justify-center gap-1.5 text-center leading-tight cursor-pointer"
                                 >
-                                  <ShieldBan className="w-3 h-3" />
+                                  <ShieldBan className="w-3.5 h-3.5 shrink-0" />
                                   Deactivate
                                 </button>
                               )}
@@ -2093,18 +2167,18 @@ export function OwnerDashboard({
                                 <button
                                   type="button"
                                   onClick={() => void handleSendPasswordReset(m)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F4C4CF] text-[11px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                                  className="px-2.5 py-2 rounded-lg bg-white border border-[#F4C4CF] text-[13px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1.5 text-center leading-tight hover:border-[#E34F4D] cursor-pointer"
                                 >
-                                  <KeyRound className="w-3 h-3 text-[#E34F4D]" />
+                                  <KeyRound className="w-3.5 h-3.5 text-[#E34F4D] shrink-0" />
                                   Reset Password
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => setReplacingStaff(m)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-white border border-[#F4C4CF] text-[11px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] cursor-pointer"
+                                  className="px-2.5 py-2 rounded-lg bg-white border border-[#F4C4CF] text-[13px] font-semibold text-[#303030] inline-flex items-center justify-center gap-1.5 text-center leading-tight hover:border-[#E34F4D] cursor-pointer"
                                 >
-                                  <RefreshCw className="w-3 h-3 text-[#E34F4D]" />
+                                  <RefreshCw className="w-3.5 h-3.5 text-[#E34F4D] shrink-0" />
                                   Replace
                                 </button>
                               )}
@@ -2114,9 +2188,9 @@ export function OwnerDashboard({
                               <button
                                 type="button"
                                 onClick={() => setReplacingStaff(m)}
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[11px] font-semibold text-[#4A4A4A] inline-flex items-center justify-center gap-1 hover:border-[#E34F4D] hover:text-[#E34F4D] cursor-pointer"
+                                className="w-full px-3 py-2 rounded-lg bg-[#FFF7F8] border border-[#F4C4CF] text-[13px] font-semibold text-[#4A4A4A] inline-flex items-center justify-center gap-1.5 text-center leading-snug hover:border-[#E34F4D] hover:text-[#E34F4D] cursor-pointer"
                               >
-                                <RefreshCw className="w-3 h-3" />
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                                 Replace Staff (Archive History)
                               </button>
                             )}
@@ -2177,6 +2251,7 @@ export function OwnerDashboard({
               broadcasts={broadcasts}
               campaigns={campaigns}
               bulkEnquiries={bulkEnquiries}
+              customCakeEnquiries={customCakeEnquiries}
               initialSection={broadcastSection}
               initialAudience={broadcastAudience}
               onRefresh={refreshOwnerMeta}

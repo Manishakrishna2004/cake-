@@ -643,6 +643,44 @@ export interface BulkEnquiry {
   updatedAt?: Timestamp | null;
 }
 
+export type CustomCakeEnquiryStatus =
+  | 'new'
+  | 'reviewing'
+  | 'quoted'
+  | 'accepted'
+  | 'rejected'
+  | 'converted';
+
+export interface CustomCakeEnquiry {
+  id: string;
+  enquiryNumber: string;
+  customerId: string;
+  customerName: string;
+  contactEmail: string;
+  contactPhone: string;
+  isGuest: boolean;
+  customCake: CustomCakeSpec;
+  fulfillmentType: 'pickup' | 'delivery';
+  deliveryAddress?: string;
+  deliveryDate: string;
+  deliveryTime: string;
+  status: CustomCakeEnquiryStatus;
+  quotedPrice?: number;
+  quotationNote?: string;
+  convertedOrderId?: string;
+  convertedOrderNumber?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type BroadcastEmailStatus =
+  | 'pending'
+  | 'not_configured'
+  | 'no_recipients'
+  | 'sent'
+  | 'partial'
+  | 'failed';
+
 export interface ProductBroadcast {
   id: string;
   productId: string;
@@ -659,6 +697,14 @@ export interface ProductBroadcast {
   sentBy: string;
   status: 'sent' | 'partial';
   sentAt?: Timestamp | null;
+  emailStatus?: BroadcastEmailStatus;
+  emailProvider?: string;
+  emailEligibleCount?: number;
+  emailSentCount?: number;
+  emailFailedCount?: number;
+  emailSkippedInvalidCount?: number;
+  emailMessage?: string;
+  emailAttemptedAt?: Timestamp | null;
 }
 
 export interface CartItem {

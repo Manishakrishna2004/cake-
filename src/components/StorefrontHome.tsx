@@ -13,13 +13,14 @@ import {
 } from 'lucide-react';
 import { CAKEPLUS_BRAND, PRODUCTS_PAGE_CATEGORIES } from '../lib/cakeplusBrand';
 import { formatCurrency } from '../lib/dateUtils';
-import type { AppView, Product } from '../types/bakery';
+import type { AppView, BroadcastCampaign, Product } from '../types/bakery';
 import { SafeImage } from './SafeImage';
 import { CustomerCampaignsSection } from './CustomerCampaignsSection';
 import { HeroSliderAnimated } from './HeroSliderAnimated';
 
 interface StorefrontHomeProps {
   products: Product[];
+  activeCampaigns?: BroadcastCampaign[];
   onNavigate: (view: AppView, category?: string) => void;
   onSelectProduct: (product: Product) => void;
   onToast?: (message: string) => void;
@@ -27,6 +28,7 @@ interface StorefrontHomeProps {
 
 export function StorefrontHome({
   products,
+  activeCampaigns,
   onNavigate,
   onSelectProduct,
   onToast,
@@ -200,10 +202,7 @@ export function StorefrontHome({
                 <h3 className="font-semibold text-base text-[#303030] mb-1.5 line-clamp-1 group-hover:text-[#E34F4D] transition-colors">
                   {product.name}
                 </h3>
-                <p className="text-xs text-[#4A4A4A] line-clamp-2 mb-3 flex-1">
-                  {product.description}
-                </p>
-                <div className="pt-3 border-t border-[#FFDBE2] flex items-center justify-between gap-2">
+                <div className="mt-auto pt-3 border-t border-[#FFDBE2] flex items-center justify-between gap-2">
                   <span className="font-mono text-sm font-semibold text-[#303030] tabular-nums">
                     {product.maxPrice && product.maxPrice > product.price
                       ? `${formatCurrency(product.price)} – ${formatCurrency(product.maxPrice)}`
@@ -509,7 +508,10 @@ export function StorefrontHome({
       </section>
 
       {/* Published Festival Promotions, Brochures & Announcements */}
-      <CustomerCampaignsSection onToast={(msg) => onToast?.(msg)} />
+      <CustomerCampaignsSection
+        campaigns={activeCampaigns}
+        onToast={(msg) => onToast?.(msg)}
+      />
     </div>
   );
 }

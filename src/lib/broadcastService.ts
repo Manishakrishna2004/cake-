@@ -4,11 +4,13 @@ import {
   doc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
   setDoc,
+  type Unsubscribe,
   updateDoc,
   where,
   writeBatch,
@@ -34,6 +36,9 @@ import type {
   BroadcastCampaignStatus,
   BulkEnquiry,
   BulkEnquiryStatus,
+  CustomCakeEnquiry,
+  CustomCakeEnquiryStatus,
+  CustomCakeSpec,
   FestivalOccasion,
   KitchenStaff,
   NotificationType,
@@ -135,14 +140,88 @@ export async function uploadBroadcastMedia(
   }
 }
 
+export function parseCampaignBoundMs(
+  value: string | undefined,
+  bound: 'start' | 'end'
+): number | null {
+  const raw = (value ?? '').trim();
+  if (!raw) return null;
+
+  // Date-only (YYYY-MM-DD): treat start as 00:00:00.000 local, end as 23:59:59.999 local
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (dateOnlyMatch) {
+    const [, y, m, d] = dateOnlyMatch;
+    return bound === 'start'
+      ? new Date(Number(y), Number(m) - 1, Number(d), 0, 0, 0, 0).getTime()
+      : new Date(Number(y), Number(m) - 1, Number(d), 23, 59, 59, 999).getTime();
+  }
+
+  // Date + time (YYYY-MM-DDTHH:mm or YYYY-MM-DDTHH:mm:ss) in local time
+  const dateTimeMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
+  if (dateTimeMatch) {
+    const [, y, m, d, hh, mm, ss] = dateTimeMatch;
+    return new Date(
+      Number(y),
+      Number(m) - 1,
+      Number(d),
+      Number(hh),
+      Number(mm),
+      ss ? Number(ss) : 0,
+      0
+    ).getTime();
+  }
+
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function isCampaignActiveAt(
+  campaign: BroadcastCampaign,
+  nowMs: number = Date.now()
+): boolean {
+  if (campaign.status !== 'published' || !campaign.showOnStorefront) {
+    return false;
+  }
+  const scheduledMs = parseCampaignBoundMs(campaign.scheduledFor, 'start');
+  if (scheduledMs !== null && nowMs < scheduledMs) {
+    return false;
+  }
+  const validFromMs = parseCampaignBoundMs(campaign.validFrom, 'start');
+  if (validFromMs !== null && nowMs < validFromMs) {
+    return false;
+  }
+  const validUntilMs = parseCampaignBoundMs(campaign.validUntil, 'end');
+  if (validUntilMs !== null) {
+    const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test((campaign.validUntil ?? '').trim());
+    if (isDateOnly ? nowMs > validUntilMs : nowMs >= validUntilMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function getEffectiveCampaignStatus(
-  campaign: BroadcastCampaign
+  campaign: BroadcastCampaign,
+  nowMs: number = Date.now()
 ): BroadcastCampaignStatus | 'expired' {
   if (campaign.status === 'published' && campaign.validUntil) {
-    const today = getTodayISO();
-    if (campaign.validUntil < today) return 'expired';
+    const validUntilMs = parseCampaignBoundMs(campaign.validUntil, 'end');
+    if (validUntilMs !== null) {
+      const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(campaign.validUntil.trim());
+      if (isDateOnly ? nowMs > validUntilMs : nowMs >= validUntilMs) {
+        return 'expired';
+      }
+    }
   }
   return campaign.status;
+}
+
+export function sortCampaignsNewestFirst(items: BroadcastCampaign[]): BroadcastCampaign[] {
+  return [...items].sort(
+    (a, b) =>
+      (b.publishedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0) -
+      (a.publishedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0)
+  );
 }
 
 export async function fetchAllCampaigns(): Promise<BroadcastCampaign[]> {
@@ -169,14 +248,39 @@ export async function fetchPublishedStorefrontCampaigns(): Promise<BroadcastCamp
         limit(30)
       )
     );
-    const today = getTodayISO();
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<BroadcastCampaign, 'id'>) }))
-      .filter((c) => !c.validUntil || c.validUntil >= today)
-      .sort((a, b) => (b.publishedAt?.toMillis?.() ?? b.createdAt?.toMillis?.() ?? 0) - (a.publishedAt?.toMillis?.() ?? a.createdAt?.toMillis?.() ?? 0));
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<BroadcastCampaign, 'id'>),
+    }));
+    return sortCampaignsNewestFirst(items.filter((c) => isCampaignActiveAt(c)));
   } catch {
     return [];
   }
+}
+
+export function subscribeToPublishedStorefrontCampaigns(
+  onUpdate: (campaigns: BroadcastCampaign[]) => void,
+  onError?: () => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'broadcastCampaigns'),
+    where('status', '==', 'published'),
+    where('showOnStorefront', '==', true),
+    limit(30)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<BroadcastCampaign, 'id'>),
+      }));
+      onUpdate(sortCampaignsNewestFirst(items));
+    },
+    () => {
+      onError?.();
+    }
+  );
 }
 
 export interface SaveCampaignInput {
@@ -440,19 +544,21 @@ export async function submitBulkEnquiry(params: {
       updatedAt: serverTimestamp(),
     });
 
-    const dedupeKey = `bulk_enquiry_${enquiryId}_${OWNER_INBOX_UID}`;
-    await setDoc(doc(db, 'notifications', dedupeKey), {
-      recipientUid: OWNER_INBOX_UID,
-      recipientRole: 'owner',
-      type: 'bulk_enquiry' as NotificationType,
-      title: `Bulk Enquiry ${enquiryNumber}: ${params.requiredWeight} ${params.occasion}`.slice(0, 160),
-      message: `${params.organisationName ? `${params.organisationName} (` : ''}${params.customerName}${params.organisationName ? ')' : ''} requested ${params.quantity}x ${params.requiredWeight} ${params.flavour} cake for ${params.requiredDate}.`.slice(0, 500),
-      orderId: enquiryId,
-      orderNumber: enquiryNumber,
-      isRead: false,
-      dedupeKey,
-      createdAt: serverTimestamp(),
-    });
+    if (params.customerId !== 'guest') {
+      const dedupeKey = `bulk_enquiry_${enquiryId}_${OWNER_INBOX_UID}`;
+      await setDoc(doc(db, 'notifications', dedupeKey), {
+        recipientUid: OWNER_INBOX_UID,
+        recipientRole: 'owner',
+        type: 'bulk_enquiry' as NotificationType,
+        title: `Bulk Enquiry ${enquiryNumber}: ${params.requiredWeight} ${params.occasion}`.slice(0, 160),
+        message: `${params.organisationName ? `${params.organisationName} (` : ''}${params.customerName}${params.organisationName ? ')' : ''} requested ${params.quantity}x ${params.requiredWeight} ${params.flavour} cake for ${params.requiredDate}.`.slice(0, 500),
+        orderId: enquiryId,
+        orderNumber: enquiryNumber,
+        isRead: false,
+        dedupeKey,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     return { enquiryId, enquiryNumber };
   } catch (err) {
@@ -507,12 +613,13 @@ export async function updateBulkEnquiryByOwner(
 
     await updateDoc(ref, payload);
 
-    // Notify customer when status changes to quoted/accepted/rejected
+    // Notify signed-in customer when status changes to quoted/accepted/rejected
     if (
       patch.status &&
       patch.status !== enquiry.status &&
       ['quoted', 'accepted', 'rejected'].includes(patch.status) &&
-      enquiry.customerId
+      enquiry.customerId &&
+      enquiry.customerId !== 'guest'
     ) {
       const dedupeKey = `bulk_status_${enquiry.id}_${patch.status}`;
       const priceText =
@@ -652,20 +759,22 @@ export async function convertBulkEnquiryToConfirmedOrder(
       });
     });
 
-    // Notify customer after atomic commit
-    const dedupeKey = `bulk_converted_${enquiry.id}`;
-    await setDoc(doc(db, 'notifications', dedupeKey), {
-      recipientUid: enquiry.customerId,
-      recipientRole: 'customer',
-      type: 'order_status' as NotificationType,
-      title: `Bulk Order Confirmed: ${orderNumber}`.slice(0, 160),
-      message: `Your accepted bulk enquiry ${enquiry.enquiryNumber} is now confirmed order ${orderNumber} (${formatCurrency(finalPrice)}) due ${enquiry.requiredDate}.`.slice(0, 500),
-      orderId,
-      orderNumber,
-      isRead: false,
-      dedupeKey,
-      createdAt: serverTimestamp(),
-    });
+    // Notify signed-in customer after atomic commit
+    if (enquiry.customerId && enquiry.customerId !== 'guest') {
+      const dedupeKey = `bulk_converted_${enquiry.id}`;
+      await setDoc(doc(db, 'notifications', dedupeKey), {
+        recipientUid: enquiry.customerId,
+        recipientRole: 'customer',
+        type: 'order_status' as NotificationType,
+        title: `Bulk Order Confirmed: ${orderNumber}`.slice(0, 160),
+        message: `Your accepted bulk enquiry ${enquiry.enquiryNumber} is now confirmed order ${orderNumber} (${formatCurrency(finalPrice)}) due ${enquiry.requiredDate}.`.slice(0, 500),
+        orderId,
+        orderNumber,
+        isRead: false,
+        dedupeKey,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     return { orderId, orderNumber };
   } catch (err) {
@@ -673,6 +782,82 @@ export async function convertBulkEnquiryToConfirmedOrder(
       throw err;
     }
     handleFirestoreError(err, OperationType.WRITE, `bulkEnquiries/${enquiry.id}/convert`);
+  }
+}
+
+// ---------- Guest / Public Custom Cake Enquiries ----------
+
+export async function submitCustomCakeEnquiry(params: {
+  customerId: string;
+  customerName: string;
+  contactEmail: string;
+  contactPhone: string;
+  isGuest: boolean;
+  customCake: CustomCakeSpec;
+  fulfillmentType: 'pickup' | 'delivery';
+  deliveryAddress?: string;
+  deliveryDate: string;
+  deliveryTime: string;
+}): Promise<{ enquiryId: string; enquiryNumber: string }> {
+  const enquiryId = makeId('cce');
+  const enquiryNumber = `CCE-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  try {
+    await setDoc(doc(db, 'customCakeEnquiries', enquiryId), {
+      enquiryNumber,
+      customerId: params.customerId,
+      customerName: params.customerName.trim().slice(0, 120),
+      contactEmail: params.contactEmail.trim().slice(0, 160),
+      contactPhone: params.contactPhone.trim().slice(0, 32),
+      isGuest: Boolean(params.isGuest),
+      customCake: params.customCake,
+      fulfillmentType: params.fulfillmentType,
+      deliveryAddress: (params.deliveryAddress ?? '').trim().slice(0, 400),
+      deliveryDate: params.deliveryDate,
+      deliveryTime: params.deliveryTime.trim().slice(0, 20),
+      status: 'new' as CustomCakeEnquiryStatus,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return { enquiryId, enquiryNumber };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `customCakeEnquiries/${enquiryId}`);
+  }
+}
+
+export async function fetchAllCustomCakeEnquiries(): Promise<CustomCakeEnquiry[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'customCakeEnquiries'), orderBy('createdAt', 'desc'), limit(100))
+    );
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CustomCakeEnquiry, 'id'>) }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'customCakeEnquiries');
+  }
+}
+
+export async function updateCustomCakeEnquiryByOwner(
+  enquiry: CustomCakeEnquiry,
+  patch: {
+    status?: CustomCakeEnquiryStatus;
+    quotedPrice?: number;
+    quotationNote?: string;
+  }
+): Promise<void> {
+  const ref = doc(db, 'customCakeEnquiries', enquiry.id);
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.status !== undefined) payload.status = patch.status;
+    if (patch.quotedPrice !== undefined && Number.isFinite(patch.quotedPrice)) {
+      payload.quotedPrice = Math.max(0, Math.min(500000, Number(patch.quotedPrice)));
+    }
+    if (patch.quotationNote !== undefined) {
+      payload.quotationNote = patch.quotationNote.trim().slice(0, 600);
+    }
+    await updateDoc(ref, payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `customCakeEnquiries/${enquiry.id}`);
   }
 }
 

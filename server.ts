@@ -701,15 +701,47 @@ function getBranchDisplayLabel(branch: string): string {
   return branch;
 }
 
-function resolvePublicBaseUrl(req: Request): string {
-  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/.*)?$/.test(envUrl)) {
-    return envUrl;
+function isPrivatePreviewHost(baseUrl: string): boolean {
+  try {
+    const { hostname } = new URL(baseUrl);
+    const lower = hostname.toLowerCase();
+    return (
+      lower === 'localhost' ||
+      lower === '127.0.0.1' ||
+      lower === '0.0.0.0' ||
+      /^ais-dev-[a-z0-9-]+\./i.test(lower)
+    );
+  } catch {
+    return false;
   }
-  const host = (req.get('host') || '').trim();
-  const safeHost = /^[a-zA-Z0-9.-]+(:\d+)?$/.test(host) ? host : `localhost:${PORT}`;
-  const proto = req.protocol === 'https' ? 'https' : 'http';
-  return `${proto}://${safeHost}`;
+}
+
+function resolvePublicBaseUrl(req: Request): {
+  baseUrl: string;
+  isPrivatePreviewUrl: boolean;
+  publicUrlWarning?: string;
+} {
+  const publicEnvUrl = (process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+  const appEnvUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+
+  let baseUrl = '';
+  if (/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/.*)?$/.test(publicEnvUrl)) {
+    baseUrl = publicEnvUrl;
+  } else if (/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/.*)?$/.test(appEnvUrl)) {
+    baseUrl = appEnvUrl;
+  } else {
+    const host = (req.get('host') || '').trim();
+    const safeHost = /^[a-zA-Z0-9.-]+(:\d+)?$/.test(host) ? host : `localhost:${PORT}`;
+    const proto = req.protocol === 'https' ? 'https' : 'http';
+    baseUrl = `${proto}://${safeHost}`;
+  }
+
+  const isPrivatePreviewUrl = isPrivatePreviewHost(baseUrl);
+  const publicUrlWarning = isPrivatePreviewUrl
+    ? 'This link currently points to a private development preview URL (ais-dev / localhost) that requires the owner’s AI Studio session. Publish the app first (or set PUBLIC_APP_URL to your live public domain) before sending invitation links to staff.'
+    : undefined;
+
+  return { baseUrl, isPrivatePreviewUrl, publicUrlWarning };
 }
 
 // Owner-only endpoint to create a single-use expiring Kitchen Staff invitation token
@@ -760,8 +792,9 @@ app.post('/api/staff/send-invitation', async (req: Request, res: Response) => {
   const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
   const expiresAtMs = Date.now() + 72 * 60 * 60 * 1000; // 72 hours
   const expiresAtIso = new Date(expiresAtMs).toISOString();
-  const baseUrl = resolvePublicBaseUrl(req);
-  const activationUrl = `${baseUrl}/#activate-staff?token=${encodeURIComponent(rawToken)}`;
+  const { baseUrl, isPrivatePreviewUrl, publicUrlWarning } = resolvePublicBaseUrl(req);
+  // Use path + query string (not #hash) so redirects and email/mobile link proxies never drop the token.
+  const activationUrl = `${baseUrl}/activate-staff?token=${encodeURIComponent(rawToken)}`;
   const branchLabel = getBranchDisplayLabel(branch);
 
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
@@ -835,6 +868,233 @@ app.post('/api/staff/send-invitation', async (req: Request, res: Response) => {
     expiresAtMs,
     emailSent,
     emailWarning,
+    isPrivatePreviewUrl,
+    publicUrlWarning,
+  });
+});
+
+function sanitizeHttpImageUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function formatInrAmount(amount: number): string {
+  const safe = Number.isFinite(amount) && amount >= 0 ? Math.round(amount) : 0;
+  return `₹${safe.toLocaleString('en-IN')}`;
+}
+
+// Owner-only endpoint to deliver New Product Alert emails via Resend.
+// Returns real Resend acceptance counts only; safely reports configured: false when env vars are missing.
+app.post('/api/products/send-new-product-emails', async (req: Request, res: Response) => {
+  const caller = await verifyFirebaseBearerToken(req);
+  if (!caller) {
+    res.status(401).json({ error: 'Authentication required. Please sign in as Cake+ Owner.' });
+    return;
+  }
+
+  const ownerAllowed = await isVerifiedOwnerCaller(req, caller);
+  if (!ownerAllowed) {
+    res.status(403).json({ error: 'Only the Cake+ Owner can send New Product Alert emails.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const productId = typeof body.productId === 'string' ? body.productId.trim() : '';
+  const productName = typeof body.productName === 'string' ? body.productName.trim().slice(0, 140) : '';
+  const productPrice = Number(body.productPrice);
+  const productSection = body.productSection === 'cakes' ? 'cakes' : 'products';
+  const safeImageUrl = sanitizeHttpImageUrl(body.productImage);
+  const rawRecipients = Array.isArray(body.recipients) ? body.recipients : [];
+
+  if (!productId || productId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(productId)) {
+    res.status(400).json({ error: 'Invalid productId.' });
+    return;
+  }
+  if (!productName) {
+    res.status(400).json({ error: 'productName is required.' });
+    return;
+  }
+  if (!Number.isFinite(productPrice) || productPrice < 0 || productPrice > 100000) {
+    res.status(400).json({ error: 'Invalid productPrice.' });
+    return;
+  }
+  if (rawRecipients.length > 50) {
+    res.status(400).json({ error: 'Send at most 50 recipients per batch.' });
+    return;
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const seenEmails = new Set<string>();
+  const validRecipients: Array<{ email: string; name: string }> = [];
+  let skippedInvalidCount = 0;
+
+  for (const item of rawRecipients) {
+    const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const rawEmail = typeof rec.email === 'string' ? rec.email.trim().toLowerCase() : '';
+    const rawName = typeof rec.name === 'string' ? rec.name.trim().slice(0, 80) : '';
+    if (!rawEmail || rawEmail.length > 160 || !emailRegex.test(rawEmail)) {
+      skippedInvalidCount += 1;
+      continue;
+    }
+    if (seenEmails.has(rawEmail)) {
+      continue;
+    }
+    seenEmails.add(rawEmail);
+    validRecipients.push({ email: rawEmail, name: rawName || 'Valued Customer' });
+  }
+
+  const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+  const emailFrom = (process.env.EMAIL_FROM || '').trim();
+
+  if (!resendApiKey || !emailFrom) {
+    res.json({
+      configured: false,
+      provider: 'resend',
+      accepted: false,
+      sentCount: 0,
+      failedCount: 0,
+      skippedInvalidCount,
+      message:
+        'Email delivery is disabled because RESEND_API_KEY and/or EMAIL_FROM is not configured on the server.',
+    });
+    return;
+  }
+
+  if (validRecipients.length === 0) {
+    res.json({
+      configured: true,
+      provider: 'resend',
+      accepted: false,
+      sentCount: 0,
+      failedCount: 0,
+      skippedInvalidCount,
+      message: 'No valid recipient email addresses in this batch.',
+    });
+    return;
+  }
+
+  const { baseUrl, isPrivatePreviewUrl } = resolvePublicBaseUrl(req);
+  const productUrl = `${baseUrl}/${productSection}`;
+  const formattedPrice = formatInrAmount(productPrice);
+  const safeProductName = escapeHtml(productName);
+  const safeProductUrl = escapeHtml(productUrl);
+  const safePrice = escapeHtml(formattedPrice);
+  const imageBlock = safeImageUrl
+    ? `<div style="margin: 0 0 18px; border-radius: 14px; overflow: hidden; background: #ffffff; border: 1px solid #F4C4CF;">
+         <img src="${escapeHtml(safeImageUrl)}" alt="${safeProductName}" style="display: block; width: 100%; max-height: 280px; object-fit: cover;" />
+       </div>`
+    : '';
+
+  let sentCount = 0;
+  let failedCount = 0;
+  let lastErrorMessage = '';
+
+  const sendOne = async (recipient: { email: string; name: string }): Promise<void> => {
+    const safeGreetingName = escapeHtml(recipient.name);
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; background: #FFF7F8; padding: 28px; border-radius: 20px; border: 1px solid #F4C4CF; color: #303030;">
+        <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #E34F4D;">New at Cake+</p>
+        <h2 style="margin: 0 0 14px; color: #303030; font-size: 24px; line-height: 1.25;">${safeProductName}</h2>
+        ${imageBlock}
+        <p style="margin: 0 0 10px; font-size: 15px; line-height: 1.55;">
+          Hi ${safeGreetingName}, we just added <strong>${safeProductName}</strong> to our bakery menu for <strong>${safePrice}</strong>.
+        </p>
+        <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.55; color: #4A4A4A;">
+          Freshly made and ready to explore. Visit Cake+ to check flavours, weights, availability, and place your order.
+        </p>
+        <a href="${safeProductUrl}" style="display: inline-block; background: #E34F4D; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 999px;">
+          View on Cake+
+        </a>
+        <p style="margin: 24px 0 0; font-size: 11px; color: #6E6E6E; line-height: 1.5;">
+          You received this email because you opted in to New Product Alerts in your Cake+ customer account. You can update this preference anytime in your account settings.
+        </p>
+      </div>
+    `;
+    const text = [
+      `Hi ${recipient.name},`,
+      '',
+      `New at Cake+: ${productName} (${formattedPrice})`,
+      `View product details and order at: ${productUrl}`,
+      '',
+      'You received this email because you opted in to New Product Alerts in your Cake+ customer account.',
+    ].join('\n');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const mailResp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: emailFrom,
+          to: [recipient.email],
+          subject: `New at Cake+: ${productName}`,
+          html,
+          text,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!mailResp.ok) {
+        failedCount += 1;
+        lastErrorMessage = `Resend rejected delivery (HTTP ${mailResp.status}). Verify RESEND_API_KEY, EMAIL_FROM, and sender domain.`;
+        return;
+      }
+
+      const payload = (await mailResp.json().catch(() => null)) as Record<string, unknown> | null;
+      if (payload && typeof payload.id === 'string' && payload.id.trim().length > 0) {
+        sentCount += 1;
+      } else {
+        failedCount += 1;
+        lastErrorMessage = 'Resend returned an unexpected response without a message ID.';
+      }
+    } catch {
+      failedCount += 1;
+      lastErrorMessage = 'Could not reach Resend email service before timeout.';
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // Send in small concurrent groups of 5 to avoid bursting provider rate limits
+  for (let i = 0; i < validRecipients.length; i += 5) {
+    const slice = validRecipients.slice(i, i + 5);
+    await Promise.all(slice.map((r) => sendOne(r)));
+  }
+
+  let message = '';
+  if (sentCount > 0 && failedCount === 0) {
+    message = `Accepted by Resend for ${sentCount} recipient(s).`;
+  } else if (sentCount > 0 && failedCount > 0) {
+    message = `Accepted ${sentCount}, failed ${failedCount}. ${lastErrorMessage}`.trim();
+  } else {
+    message = lastErrorMessage || 'Resend did not accept any emails in this batch.';
+  }
+  if (isPrivatePreviewUrl && sentCount > 0) {
+    message = `${message} Note: product link uses a preview URL; set PUBLIC_APP_URL to your live domain.`;
+  }
+
+  res.json({
+    configured: true,
+    provider: 'resend',
+    accepted: sentCount > 0,
+    sentCount,
+    failedCount,
+    skippedInvalidCount,
+    message: message.slice(0, 380),
   });
 });
 

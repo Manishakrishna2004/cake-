@@ -1,23 +1,43 @@
 import { useEffect, useState } from 'react';
 import { Calendar, Download, FileText, Megaphone, Share2, Sparkles, X } from 'lucide-react';
-import { fetchPublishedStorefrontCampaigns } from '../lib/broadcastService';
-import { formatShortDate } from '../lib/dateUtils';
+import {
+  isCampaignActiveAt,
+  subscribeToPublishedStorefrontCampaigns,
+} from '../lib/broadcastService';
+import { formatCampaignDateTime } from '../lib/dateUtils';
 import { fetchImageById } from '../lib/firestoreService';
 import type { BroadcastCampaign } from '../types/bakery';
 import { SafeImage } from './SafeImage';
 
 interface CustomerCampaignsSectionProps {
+  campaigns?: BroadcastCampaign[];
   onToast: (message: string) => void;
 }
 
-export function CustomerCampaignsSection({ onToast }: CustomerCampaignsSectionProps) {
-  const [campaigns, setCampaigns] = useState<BroadcastCampaign[]>([]);
+export function CustomerCampaignsSection({
+  campaigns: controlledCampaigns,
+  onToast,
+}: CustomerCampaignsSectionProps) {
+  const [fallbackCampaigns, setFallbackCampaigns] = useState<BroadcastCampaign[]>([]);
   const [previewCampaign, setPreviewCampaign] = useState<BroadcastCampaign | null>(null);
   const [resolvedPdfUrl, setResolvedPdfUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    void fetchPublishedStorefrontCampaigns().then(setCampaigns);
-  }, []);
+    if (controlledCampaigns !== undefined) return;
+    return subscribeToPublishedStorefrontCampaigns((items) => {
+      setFallbackCampaigns(items.filter((c) => isCampaignActiveAt(c)));
+    });
+  }, [controlledCampaigns]);
+
+  const campaigns = controlledCampaigns ?? fallbackCampaigns;
+
+  // Close open brochure preview immediately if the promotion expires, is cancelled, or deleted
+  useEffect(() => {
+    if (!previewCampaign) return;
+    if (!campaigns.some((c) => c.id === previewCampaign.id)) {
+      setPreviewCampaign(null);
+    }
+  }, [campaigns, previewCampaign]);
 
   useEffect(() => {
     if (!previewCampaign) {
@@ -154,8 +174,8 @@ export function CustomerCampaignsSection({ onToast }: CustomerCampaignsSectionPr
                 {(c.validFrom || c.validUntil) && (
                   <p className="text-[11px] text-[#6E6E6E] mt-3 flex items-center gap-1.5 font-mono">
                     <Calendar className="w-3 h-3" />
-                    {c.validFrom ? formatShortDate(c.validFrom) : 'Now'} –{' '}
-                    {c.validUntil ? formatShortDate(c.validUntil) : 'Ongoing'}
+                    {c.validFrom ? formatCampaignDateTime(c.validFrom) : 'Now'} –{' '}
+                    {c.validUntil ? formatCampaignDateTime(c.validUntil) : 'Ongoing'}
                   </p>
                 )}
 

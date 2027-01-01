@@ -1,7 +1,7 @@
-import { Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { Mail, MapPin, Phone } from 'lucide-react';
 import { CAKEPLUS_BRAND, getWhatsAppUrl } from '../lib/cakeplusBrand';
 import type { AppView } from '../types/bakery';
-import { FacebookLogo, InstagramLogo, YouTubeLogo } from './SocialIcons';
+import { FacebookLogo, InstagramLogo, WhatsAppLogo, YouTubeLogo } from './SocialIcons';
 
 interface FooterProps {
   onNavigate: (view: AppView, category?: string) => void;
@@ -10,7 +10,7 @@ interface FooterProps {
 export function Footer({ onNavigate }: FooterProps) {
   return (
     <>
-      <footer className="relative mt-16 overflow-hidden bg-[#FD85B2] text-white">
+      <footer className="relative mt-16 overflow-hidden bg-[#E34F4D] text-white">
         {/* Decorative sprinkle wave band from cakeplus.in */}
         <div
           aria-hidden="true"
@@ -112,7 +112,7 @@ export function Footer({ onNavigate }: FooterProps) {
           {/* Address & Contact */}
           <div className="lg:col-span-3 space-y-3.5 text-sm">
             <h3 className="font-display text-xl text-white mb-4 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#E34F4D]" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#FFDBE2]" />
               Address
             </h3>
             <a
@@ -151,7 +151,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white text-xs font-semibold shadow-sm transition-colors"
               >
-                <MessageCircle className="w-4 h-4" />
+                <WhatsAppLogo variant="badge" className="w-4 h-4 shrink-0" />
                 Chat on WhatsApp
               </a>
             </div>
@@ -177,7 +177,7 @@ export function Footer({ onNavigate }: FooterProps) {
         aria-label="WhatsApp Cake Plus"
         className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-[#25D366] hover:bg-[#1ebe5a] text-white text-xs font-semibold shadow-lg transition-colors"
       >
-        <MessageCircle className="w-5 h-5" />
+        <WhatsAppLogo variant="badge" className="w-5 h-5 shrink-0" />
         <span className="hidden sm:inline">WhatsApp us</span>
       </a>
     </>
